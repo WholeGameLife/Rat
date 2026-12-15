@@ -20,8 +20,9 @@ import {
   type Item,
   type ItemId,
   type Start,
+  type Vec,
 } from './config'
-import { center, emptyExploration } from './grid'
+import { blocked, center, emptyExploration, roomAt, same } from './grid'
 import type { Container, Outcome, Profile, Receipt, Run } from './model'
 import { explore, restoreTrail } from './perception'
 
@@ -113,6 +114,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     footstep: 0,
     hungryTicks: 0,
     pocket: [],
+    breaches: [],
     ground: [],
     usedTimers: [],
     pending: [],
@@ -142,6 +144,51 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
   profile.run = run
   delete profile.receipt
   return run
+}
+
+// v0.2 had fewer obstacles. Move any displaced actors/items to the nearest clear floor.
+function clearFloor(pos: Vec): Vec {
+  const [x, y] = pos
+  if (!blocked(Math.floor(x), Math.floor(y)) && !blocked(Math.ceil(x), Math.ceil(y))) return pos
+  const [left, top, right, bottom] = map.bounds
+  let nearest = center(map.spawn)
+  let best = Infinity
+  for (let row = top + 1; row < bottom; row++) {
+    for (let col = left + 1; col < right; col++) {
+      const d = (row - y) ** 2 + (col - x) ** 2
+      if (d >= best || blocked(col, row)) continue
+      best = d
+      nearest = [col, row]
+    }
+  }
+  return nearest
+}
+
+export function restoreRun(run: Run) {
+  delete run.action
+  if (run.version === '0.2') {
+    const draws = drawLoot(run.seed, run.id)
+    for (const site of map.sites) run.containers[site.id] ??= draws.containers[site.id]
+    run.random = draws.random
+    run.version = config.designVersion
+    run.breaches = []
+    run.pos = clearFloor(run.pos)
+    for (const obj of [...run.ground, ...run.pending]) obj.pos = clearFloor(obj.pos)
+    const o = run.owner
+    o.pos = clearFloor(o.pos)
+    o.target = clearFloor(o.target)
+    o.path = same(o.pos, center(o.pos)) ? [] : [center(o.pos)]
+    if (run.explored) explore(run)
+  }
+  if (!run.explored) restoreTrail(run)
+}
+
+export function jobs(run: Run) {
+  const { breach, rooms } = rules.jobs
+  const searched = new Set(map.sites.filter(s => run.containers[s.id]?.opened).map(s => roomAt(s.at)))
+  const breaches = run.breaches.length
+  const coins = (breaches >= breach.goal ? breach.coins : 0) + (searched.size >= rooms.goal ? rooms.coins : 0)
+  return { breaches, rooms: searched.size, coins }
 }
 
 // The preview scenarios always own a fresh in-memory profile, including the settlement screen.
@@ -182,6 +229,7 @@ export function settle(profile: Profile, id: number, outcome: Outcome, exit?: st
   const run = profile.run
   if (!run || run.id !== id) throw new Error('局号不匹配')
   const ok = outcome === 'extracted'
+  const tasks = jobs(run)
   const receipt: Receipt = {
     id,
     outcome,
@@ -190,8 +238,10 @@ export function settle(profile: Profile, id: number, outcome: Outcome, exit?: st
     items: run.pocket,
     value: ok ? price(run.pocket.filter(i => !i.carried)) : 0,
     elapsed: Math.ceil(run.frame / hz),
+    jobs: { ...tasks, coins: ok ? tasks.coins : 0 },
   }
   if (ok) {
+    profile.coins += tasks.coins
     for (const { kind } of run.pocket) {
       profile.stash[kind] = has(profile.stash, kind) + 1
       profile.collection[kind] = 1

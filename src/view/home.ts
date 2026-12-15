@@ -283,17 +283,18 @@ export function homePanel(ui: UI, app: Session) {
   if (app.panel === 'guide') {
     ui.sheet(134, 72, 692, 391, '出洞指南', close)
     const list = [
-      '左手拖动摇杆，轻推蹑行，按住右侧冲刺加速。',
-      '靠近家具轻翻或快翻，点选物品装进口袋。',
-      '家具会挡住视线。留意拖鞋提示，听声辨别主人来向。',
-      '墙洞 A 容得下整兜，窄缝 B 只容得下 4 格。',
-      '按住时钟查看已探索的路，到洞口长按回家。',
+      '左手轻推蹑行，按住冲刺加速。小心拖鞋靠近。',
+      '轻翻更安静。物品逐格出现，点一下先拿，跑开能续搜。',
+      '钻进沙发或枕垫躲藏。靠近门牙标记能咬出双向鼠道。',
+      '咬得越多，主人看得越远、听得越清、跑得越快。',
+      `咬通 ${rules.jobs.breach.goal} 处或在 ${rules.jobs.rooms.goal} 个房间搜完家具，回窝领米币。`,
+      '按住时钟看地图。长按回家，A 收整兜，B 限 4 格。',
     ]
     list.forEach((s, i) => {
-      paw(c, 190, 155 + 48 * i, 0.8, '#a34a29')
-      text(c, s, 220, 155 + 48 * i, 19, ink, 'left')
+      paw(c, 185, 144 + 43 * i, 0.8, '#a34a29')
+      text(c, s, 213, 144 + 43 * i, 19, ink, 'left', '', 0, 580)
     })
-    if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   F 快翻   B 口袋   M 地图', 480, 409, 17, '#964a29')
+    if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   F 快翻   Q 钻入   R 咬   B 口袋   M 地图', 480, 411, 16, '#964a29')
     else text(c, '在鼠窝点选心愿，查看材料的常见位置。', 480, 410, 17, '#91432b')
   }
   if (__DEBUG__ && app.panel === 'debug') {
@@ -327,7 +328,11 @@ export function receipt(ui: UI, app: Session) {
     text(c, items[item.kind].name, x, 272, 16, ink)
   })
   if (!r.items.length) text(c, '空空的口袋', 480, 237, 21, '#a55f38')
-  text(c, `${r.elapsed} 秒    ${r.route.join(' → ')}`, 480, 323, 18, '#86402a', 'center', '', 0, 567)
+  text(c, `${r.elapsed} 秒    ${r.route.join(' → ')}`, 480, 307, 17, '#86402a', 'center', '', 0, 567)
+  if (r.jobs) {
+    const bonus = ok ? `任务奖励 +${r.jobs.coins} 米币` : '未能带回奖励'
+    text(c, `咬通 ${r.jobs.breaches} 处   ·   搜过 ${r.jobs.rooms} 间   ·   ${bonus}`, 480, 340, 18, ok ? '#247863' : '#a14431')
+  }
   ui.button(209, 369, 246, 57, '回鼠窝', () => app.home(), 'plain', 22)
   const ready = quests[app.profile.quest] && !kinds(missing(app.profile)).length
   ui.button(

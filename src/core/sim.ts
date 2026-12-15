@@ -14,17 +14,19 @@ import {
   type Exit,
   type Item,
   type Site,
+  type Vec,
 } from './config'
-import { axis, distance, move, same, steps, within } from './grid'
-import type { Action, Command, Events, Input, Outcome, Run, Target } from './model'
-import { updateOwner } from './owner'
+import { axis, center, distance, mouseTerrain, move, passages, same, shelter, steps, within } from './grid'
+import type { Action, Command, Container, Events, Input, Outcome, Run, Target } from './model'
+import { alertness, updateOwner } from './owner'
 import { explore } from './perception'
+import { jobs } from './profile'
 
 export const remaining = (run: Run) => Math.max(0, rules.limitSec - Math.floor(run.frame / hz))
 export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromSlots ? rules.heavySpeedFactor : 1)
 export const walkSpeed = (run: Run) => mouse.speed.walk * weightFactor(run)
 export const travelTime = (run: Run, exit: Exit) =>
-  Math.ceil(steps(run.pos, exit.at, run.explored) / walkSpeed(run) + exit.holdSec)
+  Math.ceil(steps(run.pos, exit.at, run.explored, mouseTerrain(run)) / walkSpeed(run) + exit.holdSec)
 export const overload = (run: Run, exit: Exit) => Math.max(0, slots(run.pocket) - (exit.maxSlots ?? run.capacity))
 
 export function blockedExit(run: Run, exit: Exit) {
@@ -44,19 +46,45 @@ export function nearby(run: Run) {
     if (run.timers.includes(t.id) && !run.usedTimers.includes(t.id))
       targets.push({ type: 'timer', id: t.id, pos: t.at })
   }
-  for (const s of map.sites) if (run.containers[s.id]) targets.push({ type: 'search', id: s.id, pos: s.at })
+  if (!shelter(run.pos)) {
+    for (const s of map.sites) if (run.containers[s.id]) targets.push({ type: 'search', id: s.id, pos: s.at })
+  }
   const order = rules.interactionPriority
   return targets
-    .filter(t => within(run.pos, t.pos))
+    .filter(t => within(run.pos, t.pos, mouseTerrain(run)))
     .sort(
       (a, b) => order.indexOf(a.type) - order.indexOf(b.type) || distance(a.pos, run.pos) - distance(b.pos, run.pos)
     )
 }
 
-export function searchCost(site: Site, fast: boolean) {
+export function nearPassage(run: Run) {
+  const inside = shelter(run.pos)
+  for (const p of inside ? [inside] : passages) {
+    const first = distance(run.pos, p.a) <= distance(run.pos, p.b)
+    const mouth = first ? p.a : p.b
+    if (!inside && !within(run.pos, mouth)) continue
+    const open = run.breaches.includes(p.id)
+    const end = first ? p.b : p.a
+    const direction: Vec = [Math.sign(end[0] - mouth[0]), Math.sign(end[1] - mouth[1])]
+    return { p, open, mouth, direction, inside: !!inside, canHide: !inside && p.soft && first }
+  }
+}
+
+// Only complete slots are retained. Loot removed mid-search leaves the unsearched suffix intact.
+export function foundLoot(container: Container) {
+  if (container.opened) return container.loot
+  const scan = container.search
+  if (!scan) return []
+  return container.loot.slice(0, container.loot.length - (scan.order.length - scan.done))
+}
+
+export function searchCost(site: Site, fast: boolean, scan?: Container['search']) {
   const pool = poolOf(site)
+  const duration = frames(pool.seconds * (fast ? rules.searchFastTimeFactor : 1))
+  const elapsed = scan ? Math.ceil((duration * scan.done) / scan.order.length) : 0
   return {
-    duration: frames(pool.seconds * (fast ? rules.searchFastTimeFactor : 1)),
+    duration,
+    elapsed,
     noise: pool.noise + (fast ? rules.searchFastExtraNoise : 0),
   }
 }
@@ -66,10 +94,11 @@ function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events)
   const container = cmd.site ? run.containers[cmd.site] : undefined
   if (cmd.site) {
     const site = map.sites.find(s => s.id === cmd.site)
-    if (!site || !container?.opened || !within(run.pos, site.at)) return
-    item = container.loot.find(i => i.id === cmd.id)
+    if (!site || !container || shelter(run.pos) || !within(run.pos, site.at)) return
+    if (!container.opened && (run.action?.type !== 'search' || run.action.id !== site.id || cmd.exchange)) return
+    item = foundLoot(container).find(i => i.id === cmd.id)
   } else {
-    item = run.ground.find(g => g.item.id === cmd.id && within(run.pos, g.pos))?.item
+    item = run.ground.find(g => g.item.id === cmd.id && within(run.pos, g.pos, mouseTerrain(run)))?.item
   }
   if (!item) return
   const outgoing = run.pocket.filter(i => cmd.exchange?.includes(i.id))
@@ -94,22 +123,49 @@ function begin(run: Run, cmd: Command, events: Events) {
     delete run.action
     return
   }
-  if (run.action || run.owner.mode === 'chase' || cmd.type === 'abandon') return
+  if (run.action?.type === 'search' && cmd.type === 'take' && run.action.id === cmd.site) return take(run, cmd, events)
+  if (run.action || (run.owner.mode === 'chase' && cmd.type !== 'burrow') || cmd.type === 'abandon') return
   const id = cmd.id
   const start = (type: Action['type'], duration: number) => {
-    run.action = { type, id, duration, elapsed: 0 }
+    const action: Action = { type, id, duration, elapsed: 0 }
+    run.action = action
+    return action
   }
   switch (cmd.type) {
+    case 'burrow':
+    case 'gnaw': {
+      const near = nearPassage(run)
+      if (!near || near.p.id !== id) return
+      const { p } = near
+      if (cmd.type === 'burrow') {
+        if (!near.canHide) return
+        start('burrow', frames(0.4))
+      } else {
+        if (near.open) return
+        start('gnaw', frames(p.seconds))
+        events.sounds.push({ type: 'gnaw', id, pos: [...run.pos], radius: p.noise })
+      }
+      run.facing = near.direction
+      return
+    }
     case 'search': {
       const site = map.sites.find(s => s.id === id)
-      if (!site || !run.containers[id] || !within(run.pos, site.at)) return
-      if (run.containers[id].opened) {
+      const box = run.containers[id]
+      if (!site || !box || shelter(run.pos) || !within(run.pos, site.at)) return
+      if (box.opened) {
         events.open = id
         return
       }
-      const { duration, noise } = searchCost(site, !!cmd.fast)
+      const { duration, noise, elapsed } = searchCost(site, !!cmd.fast, box.search)
       events.sounds.push({ type: 'search', id, pos: [...run.pos], radius: noise })
-      start('search', duration)
+      box.search ??= { order: box.loot.map(item => item.id), done: 0 }
+      const action = start('search', duration)
+      action.elapsed = elapsed
+      action.fast = cmd.fast
+      const [x, y, r, b] = site.solid ?? [...site.at, ...site.at]
+      const dx = Math.max(x, Math.min(r, run.pos[0])) - run.pos[0]
+      const dy = Math.max(y, Math.min(b, run.pos[1])) - run.pos[1]
+      if (dx || dy) run.facing = axis(dx, dy, run.facing)
       return
     }
     case 'extract': {
@@ -144,8 +200,29 @@ function begin(run: Run, cmd: Command, events: Events) {
 
 function complete(run: Run, action: Action, events: Events) {
   const { type, id } = action
+  if (type === 'burrow' || type === 'gnaw') {
+    const near = nearPassage(run)!
+    if (type === 'burrow') {
+      run.pos = [...near.p.tunnel[0]]
+      run.owner.sees = false
+      run.owner.contact = 0
+      events.notice = `藏进${near.p.name}了，反向移动可钻出`
+    } else {
+      const before = alertness(run).anger
+      run.breaches.push(id)
+      run.pos = center(near.inside ? run.pos : near.mouth)
+      const delta = alertness(run).anger - before
+      const job = rules.jobs.breach
+      events.notice = run.breaches.length === job.goal
+        ? `开路任务完成！回窝领 ${job.coins} 米币`
+        : `${near.p.name}咬通啦！${delta ? `主人怒气 +${delta}` : '主人怒气已满'}`
+    }
+    explore(run)
+  }
   if (type === 'search') {
+    const before = jobs(run).rooms
     run.containers[id].opened = true
+    delete run.containers[id].search
     run.route.push(id)
     events.open = id
     for (const hint of rules.routeHints) {
@@ -158,6 +235,8 @@ function complete(run: Run, action: Action, events: Events) {
         events.notice = hint.hint
       }
     }
+    const job = rules.jobs.rooms
+    if (before < job.goal && jobs(run).rooms >= job.goal) events.notice = `探屋任务完成！回窝领 ${job.coins} 米币`
   }
   if (type === 'eat' || type === 'marble') {
     const i = run.pocket.findIndex(item => item.id === id)
@@ -208,7 +287,7 @@ function updateMouse(run: Run, input: Input, events: Events) {
         : 'walk'
   if (run.gait !== 'idle') {
     const before = [...run.pos]
-    move(run.pos, dir, (mouse.speed[run.gait] * weightFactor(run)) / hz)
+    move(run.pos, dir, (mouse.speed[run.gait] * weightFactor(run)) / hz, mouseTerrain(run))
     if (same(before, run.pos)) run.gait = 'idle'
     else explore(run)
   }
@@ -269,7 +348,17 @@ export function tick(run: Run, input: Input = {}): Events {
     !!finished && action?.type === 'extract'
   )
   if (events.outcome === 'extracted') events.exit = action?.id
-  if (!events.outcome && action && finished) complete(run, action, events)
+  if (!events.outcome && action) {
+    if (finished) complete(run, action, events)
+    else if (action.type === 'search') {
+      const scan = run.containers[action.id].search!
+      const found = Math.floor((action.elapsed * scan.order.length) / action.duration)
+      if (scan.done < found) {
+        scan.done = found
+        events.save = true
+      }
+    }
+  }
   if (run.frame % frames(rules.checkpointSec) === 0) events.save = true
   return events
 }

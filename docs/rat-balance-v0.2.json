@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "designVersion": "0.2",
+  "designVersion": "0.3",
   "title": "鼠鼠满兜",
   "units": {
     "distance": "步",
@@ -22,6 +22,15 @@
     "interactRange": 1.5,
     "searchFastTimeFactor": 0.6,
     "searchFastExtraNoise": 6,
+    "jobs": {
+      "breach": { "goal": 3, "coins": 18 },
+      "rooms": { "goal": 3, "coins": 12 }
+    },
+    "gnaw": {
+      "fabric": { "seconds": 1.6, "noise": 7 },
+      "carton": { "seconds": 1.2, "noise": 9 },
+      "wood": { "seconds": 2.4, "noise": 13 }
+    },
     "eatSec": 1,
     "startingCarryLimit": 1,
     "startingCarryTypes": [
@@ -161,6 +170,13 @@
     }
   },
   "owner": {
+    "anger": {
+      "perBreach": 20,
+      "max": 100,
+      "extraVisionAtMax": 5,
+      "extraHearingAtMax": 5,
+      "extraSpeedPercentAtMax": 30
+    },
     "patrolSpeed": 1.5,
     "investigateSpeed": 2.1,
     "chaseSpeed": 2.8,
@@ -227,6 +243,7 @@
     "noiseTieBreak": [
       "timer",
       "marble",
+      "gnaw",
       "search",
       "hunger",
       "footsteps"
@@ -327,7 +344,63 @@
         28,
         71,
         28
-      ]
+      ],
+      [22, 1, 22, 4],
+      [1, 18, 5, 18],
+      [13, 18, 13, 24],
+      [25, 24, 30, 24],
+      [31, 17, 31, 24],
+      [48, 1, 48, 8],
+      [37, 8, 42, 8],
+      [56, 21, 59, 21],
+      [59, 22, 59, 25],
+      [19, 29, 19, 32],
+      [1, 40, 9, 40],
+      [19, 46, 19, 49],
+      [19, 45, 22, 45],
+      [46, 45, 46, 52],
+      [47, 49, 53, 49],
+      [59, 41, 59, 44],
+      [67, 48, 67, 52]
+    ],
+    "cover": [
+      { "style": "plant", "rect": [2, 10, 4, 13] },
+      { "style": "books", "rect": [13, 2, 18, 4] },
+      { "style": "carton", "rect": [20, 8, 22, 11] },
+      { "style": "carton", "rect": [9, 18, 12, 19] },
+      { "style": "books", "rect": [19, 22, 21, 26] },
+      { "style": "plant", "rect": [32, 14, 34, 16] },
+      { "style": "plant", "rect": [33, 25, 35, 27] },
+      { "style": "dishes", "rect": [51, 4, 57, 6] },
+      { "style": "dishes", "rect": [63, 10, 68, 12] },
+      { "style": "plant", "rect": [39, 15, 41, 17] },
+      { "style": "carton", "rect": [49, 21, 51, 25] },
+      { "style": "plant", "rect": [68, 16, 70, 18] },
+      { "style": "blocks", "rect": [13, 39, 16, 42] },
+      { "style": "books", "rect": [23, 38, 24, 40] },
+      { "style": "blocks", "rect": [29, 36, 33, 38] },
+      { "style": "carton", "rect": [28, 44, 32, 46] },
+      { "style": "blocks", "rect": [1, 51, 3, 54] },
+      { "style": "carton", "rect": [49, 30, 51, 34] },
+      { "style": "dishes", "rect": [57, 30, 61, 32] },
+      { "style": "dishes", "rect": [49, 41, 53, 43] },
+      { "style": "plant", "rect": [39, 46, 42, 48] },
+      { "style": "carton", "rect": [63, 42, 68, 43] }
+    ],
+    "passages": [
+      { "id": "sofa", "name": "沙发", "material": "fabric", "a": [10, 9], "b": [10, 14] },
+      { "id": "parcel", "name": "快递箱", "material": "carton", "a": [10, 17], "b": [10, 20] },
+      { "id": "screen", "name": "木屏风", "material": "wood", "a": [30, 21], "b": [32, 21] },
+      { "id": "pantry", "name": "餐边板", "material": "wood", "a": [47, 5], "b": [49, 5] },
+      { "id": "tea", "name": "茶叶箱", "material": "carton", "a": [48, 23], "b": [52, 23] },
+      { "id": "pillow", "name": "枕垫", "material": "fabric", "a": [10, 44], "b": [10, 52] },
+      { "id": "blocks", "name": "积木箱", "material": "carton", "a": [30, 43], "b": [30, 47] },
+      { "id": "rice", "name": "米纸箱", "material": "carton", "a": [48, 32], "b": [52, 32] },
+      { "id": "sink", "name": "水槽隔板", "material": "wood", "a": [45, 51], "b": [47, 51] },
+      { "id": "west", "name": "玩具房墙板", "material": "wood", "a": [9, 27], "b": [9, 29] },
+      { "id": "north", "name": "餐厅墙板", "material": "wood", "a": [35, 6], "b": [37, 6] },
+      { "id": "east", "name": "厨房墙板", "material": "wood", "a": [65, 27], "b": [65, 29] },
+      { "id": "south", "name": "儿童房墙板", "material": "wood", "a": [35, 51], "b": [37, 51] }
     ],
     "rooms": {
       "L": {
@@ -641,9 +714,13 @@
           51
         ],
         "solid": null
-      }
+      },
+      { "id": "Z1", "name": "旧邮册", "pool": "keepsake", "at": [9, 22], "solid": [7, 23, 11, 25] },
+      { "id": "Z2", "name": "糖果铁盒", "pool": "treat", "at": [44, 6], "solid": [40, 3, 45, 5] },
+      { "id": "Z3", "name": "宝贝匣", "pool": "keepsake", "at": [18, 50], "solid": [16, 51, 21, 53] },
+      { "id": "Z4", "name": "烘焙罐", "pool": "treat", "at": [52, 52], "solid": [50, 53, 55, 55] }
     ],
-    "walkableRule": "bounds 为四面外墙。墙、家具 solid 阻挡移动与视线。以四邻格心移动，交互点及触发范围使用步。"
+    "walkableRule": "墙、掩体和家具阻挡移动与视线。软垫的 a 端可钻入一格。咬穿后鼠鼠可双向通行，主人仍须绕行。"
   },
   "items": {
     "crumb": {
@@ -774,6 +851,14 @@
     }
   },
   "pools": {
+    "keepsake": {
+      "name": "珍藏盒", "seconds": 4, "noise": 9, "draws": 3,
+      "weights": { "ribbon": 25, "marble": 20, "bell": 20, "top": 12, "stamp": 15, "train": 8 }
+    },
+    "treat": {
+      "name": "私藏点心", "seconds": 3.5, "noise": 8, "draws": 3,
+      "weights": { "peanut": 15, "berry": 30, "toast": 20, "cheese": 30, "stamp": 5 }
+    },
     "soft": {
       "name": "软垫缝",
       "seconds": 1.5,
@@ -1313,6 +1398,8 @@
     "checksum": "CRC32",
     "commitOn": [
       "depart",
+      "revealSlot",
+      "breach",
       "openSite",
       "transfer",
       "consume",

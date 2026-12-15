@@ -15,14 +15,16 @@ import {
   type Item,
   type Point,
 } from '../core/config'
-import { center, distance, path, steps, within } from '../core/grid'
+import { center, distance, mouseTerrain, passages, path, roomAt, within } from '../core/grid'
 import type { Run } from '../core/model'
-import { inView, known } from '../core/perception'
-import { missing } from '../core/profile'
-import { blockedExit, overload, remaining, searchCost, travelTime } from '../core/sim'
+import { alertness, soundPath } from '../core/owner'
+import { canSee, known } from '../core/perception'
+import { jobs, missing } from '../core/profile'
+import { blockedExit, nearPassage, overload, remaining, searchCost, travelTime } from '../core/sim'
 import type { Screen } from '../platform/host'
 import {
   box,
+  coin,
   dark,
   gold,
   gradient,
@@ -40,6 +42,8 @@ import {
 } from './paint'
 import { UI } from './widgets'
 import { drawFog } from './fog'
+import { teeth } from './scenery'
+import { lootCard, searchPanel } from './search'
 import { camera, clamp, tile } from './world'
 
 const glass = '#371d2be8'
@@ -56,6 +60,51 @@ function returnHint(run: Run, exit: Exit) {
   if (over) return `超出${over}格`
   const seconds = travelTime(run, exit)
   return Number.isFinite(seconds) ? `约${seconds}秒` : '探路中'
+}
+
+function objectives(ui: UI, app: Session, x: number, y: number) {
+  const { c } = ui
+  const progress = jobs(app.run)
+  const { breach, rooms } = rules.jobs
+  box(c, x, y, 209, 66, 15, glass, '#bd8054', 1.5)
+  const lines = [
+    { label: '咬通', amount: progress.breaches, task: breach },
+    { label: '搜房', amount: progress.rooms, task: rooms },
+  ]
+  lines.forEach(({ label, amount, task }, i) => {
+    const cy = y + 18 + i * 29
+    const done = amount >= task.goal
+    if (i === 0) teeth(c, x + 21, cy, 0.86)
+    else paw(c, x + 21, cy, 0.74, mint)
+    text(c, label, x + 40, cy, 16, paper, 'left')
+    text(c, done ? '达成' : `${amount} / ${task.goal}`, x + 104, cy, 16, done ? mint : paper)
+    coin(c, x + 150, cy, 10)
+    text(c, `+${task.coins}`, x + 179, cy, 16, gold)
+  })
+  ui.zone(x, y, 209, 66, () => app.notify(`咬通 ${breach.goal} 处或搜遍 ${rooms.goal} 个房间，回窝领奖`))
+}
+
+function angerMeter(ui: UI, app: Session, x: number, y: number) {
+  const { c } = ui
+  const { anger, vision, hearing, speedPercent } = alertness(app.run)
+  const count = owner.anger.max / owner.anger.perBreach
+  box(c, x, y, 191, 56, 17, glass, anger ? red : '#b97c51', 2)
+  local(c, x + 26, y + 27, 0.95, -0.32)
+  box(c, -12, -17, 24, 34, 12, paper, ink, 2)
+  box(c, -13, -18, 26, 19, 8, anger ? '#d4513a' : '#749ab7', ink, 2)
+  for (const dx of [-6, 0, 6]) stroke(c, paper, 1.6, [dx, -13], [dx + 2, -4])
+  c.restore()
+  text(c, '主人怒气', x + 51, y + 19, 16, paper, 'left')
+  text(c, `${anger}`, x + 161, y + 19, 18, anger ? red : mint)
+  for (let i = 0; i < count; i++) {
+    const color = anger > i * owner.anger.perBreach ? (i > 2 ? '#fa5742' : '#ffae4c') : '#734d4d'
+    box(c, x + 51 + (i * 128) / count, y + 34, 128 / count - 4, 10, 4, color)
+  }
+  if (anger) {
+    box(c, x, y + 60, 191, 29, 12, glass)
+    text(c, `视距 ${vision} 步 · 移速 +${speedPercent}%`, x + 95, y + 75, 15, red)
+  }
+  ui.zone(x, y, 191, anger ? 89 : 56, () => app.notify(`主人视距 ${vision} 步 · 听距 +${hearing} 步 · 移速 +${speedPercent}%`))
 }
 
 function status(ui: UI, app: Session, screen: Screen) {
@@ -102,6 +151,7 @@ function status(ui: UI, app: Session, screen: Screen) {
     text(c, clock(sec), x + 61, 155, 24, sec <= 30 ? red : paper)
     return
   }
+  objectives(ui, app, x, q ? 131 : 93)
   box(c, width / 2 - 71, 13, 142, 54, 24, glass, '#dc995b', 2.5)
   oval(c, width / 2 - 42, 40, 13, 13, '', gold, 2.5)
   stroke(c, gold, 2.6, [width / 2 - 42, 33], [width / 2 - 42, 40], [width / 2 - 36, 44])
@@ -113,6 +163,7 @@ function status(ui: UI, app: Session, screen: Screen) {
   })
   const pauseX = width - edge - 46
   const pauseY = Math.max(menuBottom + 21, 40)
+  angerMeter(ui, app, pauseX - 226, pauseY - 27)
   oval(c, pauseX, pauseY, 22, 22, glass, '#e5a455', 2)
   for (const d of [-5, 5]) box(c, pauseX + d - 2.5, pauseY - 9, 5, 18, 2, paper)
   ui.zone(pauseX - 26, pauseY - 26, 52, 52, () => app.pause())
@@ -132,22 +183,22 @@ function cue(ui: UI, app: Session, screen: Screen) {
   const x = ox + run.pos[0] * tile
   const y = oy + run.pos[1] * tile
   const exposure = run.owner.exposure / (unit * owner.exposureMax)
+  const warningRange = rules.ownerAwarenessCueSteps + alertness(run).hearing
   if (exposure) {
     oval(c, x, y - 40, 19, 4 + exposure * 10, paper, ink, 2.5)
     oval(c, x, y - 40, 4 + exposure * 5, 2 + exposure * 8, '#ba3935')
     oval(c, x, y - 40, 3, 2 + exposure * 3, ink)
   }
   if (
-    !inView(run.pos, run.owner.pos) &&
-    distance(run.pos, run.owner.pos) <= rules.ownerAwarenessCueSteps + 1 &&
-    steps(run.pos, run.owner.pos) <= rules.ownerAwarenessCueSteps
+    !canSee(run, run.owner.pos) &&
+    distance(run.pos, run.owner.pos) <= warningRange + 1 &&
+    soundPath(run, run.pos).d <= warningRange
   ) {
     const [dx, dy] = [run.owner.pos[0] - run.pos[0], run.owner.pos[1] - run.pos[1]]
     // Footsteps convey a general direction, not an exact bearing through walls.
     const sector = Math.PI / 4
     const a = Math.round(Math.atan2(dy, dx) / sector) * sector
-    const r = Math.min((width / 2 - edge - 56) / Math.abs(Math.cos(a)), (height / 2 - 73) / Math.abs(Math.sin(a)))
-    local(c, width / 2 + Math.cos(a) * r, height / 2 + Math.sin(a) * r, 1, a)
+    local(c, x + Math.cos(a) * 93, y + Math.sin(a) * 93, 1, a)
     shape(
       c,
       [
@@ -164,11 +215,14 @@ function cue(ui: UI, app: Session, screen: Screen) {
     box(c, -2, -6, 13, 12, 5, '#7893a5')
     c.restore()
   }
-  if (run.action) {
-    const action = run.action
-    const label = { search: '翻找中', eat: '吃东西', timer: '拧钟', marble: '放玻璃珠', extract: '钻洞中' }[action.type]
+  const action = run.action
+  if (action && action.type !== 'search') {
+    const label = {
+      gnaw: '咔嚓咔嚓', burrow: '钻进去', eat: '吃东西', timer: '拧钟', marble: '放玻璃珠', extract: '钻洞中',
+    }[action.type]
     const px = clamp(x, edge + 83, width - edge - 83)
-    const py = y > 202 ? y - 89 : y + 43
+    const below = action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
+    const py = below ? y + 53 : y - 105
     box(c, px - 77, py, 154, 46, 14, glass)
     text(c, `${label}  ${((action.duration - action.elapsed) / hz).toFixed(1)}秒`, px, py + 15, 16, paper)
     box(c, px - 64, py + 29, 128, 8, 4, '#1c1320')
@@ -179,8 +233,10 @@ function cue(ui: UI, app: Session, screen: Screen) {
     const target = done ? map.exits[0] : map.sites.find(s => s.id === rules.tutorial.firstSearchSite)!
     const opened = run.containers[target.id]?.opened
     const message = done ? '材料齐了，去 A 长按回家' : opened ? '查看坐垫，拿走材料' : '靠近沙发坐垫，轻翻找棉絮'
-    const dir = Math.atan2(target.at[1] - run.pos[1], target.at[0] - run.pos[0])
-    if (distance(target.at, run.pos) > rules.interactRange) {
+    if (!within(run.pos, target.at, mouseTerrain(run))) {
+      const route = path(run.pos, target.at, run.explored, mouseTerrain(run))
+      const next = route.find(cell => distance(cell, run.pos) >= 1.5) ?? target.at
+      const dir = Math.atan2(next[1] - run.pos[1], next[0] - run.pos[0])
       local(c, x + 50 * Math.cos(dir), y + 50 * Math.sin(dir), 1, dir)
       shape(
         c,
@@ -196,8 +252,37 @@ function cue(ui: UI, app: Session, screen: Screen) {
       )
       c.restore()
     }
-    box(c, width / 2 - 132, height - 61, 264, 40, 18, glass)
-    text(c, message, width / 2, height - 41, 17, gold)
+    const cx = Math.min(width / 2, width - edge - 467)
+    box(c, cx - 132, height - 61, 264, 40, 18, glass)
+    text(c, message, cx, height - 41, 17, gold)
+  }
+}
+
+function tunnelControls(ui: UI, app: Session, right: number, bottom: number) {
+  const { c } = ui
+  const near = nearPassage(app.run)
+  if (!near) return
+  const { p, canHide, inside, open } = near
+  const x = right - 153
+  const y = bottom - 283
+  if (open) {
+    const vertical = p.a[0] === p.b[0]
+    box(c, x, y, 140, 62, 18, glass, mint, 2)
+    text(c, inside ? '已藏好' : '鼠道已通', x + 70, y + 19, 18, mint)
+    text(c, vertical ? '上下穿行' : '左右穿行', x + 70, y + 43, 15, paper)
+  } else {
+    const { anger, hearing } = alertness(app.run)
+    const added = Math.min(owner.anger.perBreach, owner.anger.max - anger)
+    ui.button(x, y, 140, 65, '', () => app.tunnel('gnaw'), 'gold')
+    teeth(c, x + 20, y + 20, 0.8)
+    text(c, `${__WEB__ ? 'R ' : ''}咬${p.name}`, x + 83, y + 21, 17, ink, 'center', '', 0, 99)
+    text(c, `${p.seconds}秒  ·  怒气+${added}`, x + 70, y + 46, 14, ink)
+    box(c, x + 6, y - 29, 128, 26, 12, glass)
+    text(c, `${inside ? '已藏好 · ' : ''}声距 ${p.noise + hearing} 步`, x + 70, y - 16, 14, paper)
+  }
+  if (canHide) {
+    const label = `${__WEB__ ? 'Q ' : ''}钻进${p.name}`
+    ui.button(x, y - (open ? 62 : 93), 140, 50, label, () => app.tunnel('burrow'), 'green', 18)
   }
 }
 
@@ -233,11 +318,15 @@ function controls(ui: UI, app: Session, screen: Screen) {
   const right = width - edge
   const bx = right - 84
   const by = height - 178
-  box(c, bx - 64, by - 25, 128, 50, 22, glass, '#eaa957', 2.6)
-  pack(c, bx - 37, by, 0.85)
-  const used = slots(run.pocket)
-  text(c, `${used} / ${run.capacity}`, bx + 17, by, 21, used >= rules.heavyFromSlots ? gold : paper)
-  ui.zone(bx - 65, by - 26, 130, 54, () => app.toggleBag())
+  if (run.action?.type === 'search') {
+    searchPanel(ui, app, right, height / 2 - 23)
+  } else {
+    box(c, bx - 64, by - 25, 128, 50, 22, glass, '#eaa957', 2.6)
+    pack(c, bx - 37, by, 0.85)
+    const used = slots(run.pocket)
+    text(c, `${used} / ${run.capacity}`, bx + 17, by, 21, used >= rules.heavyFromSlots ? gold : paper)
+    ui.zone(bx - 65, by - 26, 130, 54, () => app.toggleBag())
+  }
   const cy = height - 87
   oval(c, bx, cy + 4, 53, 53, '#863831', ink, 3.5)
   oval(c, bx, cy, 53, 53, gradient(c, cy - 53, cy + 53, app.sprint ? '#feb66a' : '#ffdd61', '#ee7a2c'), ink, 3)
@@ -248,6 +337,13 @@ function controls(ui: UI, app: Session, screen: Screen) {
     app.sprint = true
     app.sprintTouch = id
   })
+  if (run.action) {
+    if (run.action.type === 'search' || run.action.type === 'gnaw') {
+      ui.button(right - 310, cy - 28, 154, 52, '停手', () => app.commands.push({ type: 'cancel' }), 'plain')
+    }
+    return
+  }
+  tunnelControls(ui, app, right, height)
   const target = app.target
   if (!target) return
   const left = right - 315
@@ -257,15 +353,17 @@ function controls(ui: UI, app: Session, screen: Screen) {
   }
   if (target.type === 'search') {
     const s = map.sites.find(s => s.id === target.id)!
-    if (run.containers[s.id].opened) {
+    const boxState = run.containers[s.id]
+    if (boxState.opened) {
       ui.button(left, cy - 24, 161, 52, '查看物品', press, 'plain')
     } else {
       for (const fast of [true, false]) {
-        const cost = searchCost(s, fast)
+        const cost = searchCost(s, fast, boxState.search)
+        const time = cost.duration - cost.elapsed
         const a = cy - (fast ? 111 : 30)
         ui.button(left, a, 161, 66, '', () => app.interact(fast), fast ? 'red' : 'green')
-        text(c, `${fast ? '快翻' : '轻翻'}  ${cost.duration / hz}秒`, left + 80, a + 22, 20, ink)
-        text(c, `声距 ${cost.noise} 步`, left + 80, a + 46, 15, ink)
+        text(c, `${fast ? '快翻' : '轻翻'}  ${Number((time / hz).toFixed(2))}秒`, left + 80, a + 22, 20, ink)
+        text(c, `声距 ${cost.noise + alertness(run).hearing} 步`, left + 80, a + 46, 15, ink)
       }
     }
   } else if (target.type === 'extract') {
@@ -311,7 +409,7 @@ export function bag(ui: UI, app: Session, screen: Screen) {
   const c = ui.c
   const { run } = app
   const site = map.sites.find(s => s.id === app.site)
-  const loot = site ? run.containers[site.id].loot : run.ground.filter(g => within(run.pos, g.pos)).map(g => g.item)
+  const loot = site ? run.containers[site.id].loot : run.ground.filter(g => within(run.pos, g.pos, mouseTerrain(run))).map(g => g.item)
   const two = !!site || !!loot.length
   const x = screen.width - screen.edge - 344
   const left = x - 319
@@ -349,17 +447,17 @@ export function bag(ui: UI, app: Session, screen: Screen) {
     stroke(c, '#c6834a', 2, [x - 4, y + 21], [x - 4, y + 440])
     text(c, site?.name ?? '脚边的物品', left + 156, y + 35, 22, ink)
     if (!loot.length) text(c, '已经搜空了', left + 156, y + 160, 18, '#95542c')
-    const perPage = 4
+    const perPage = 3
     const pages = Math.ceil(loot.length / perPage)
     const page = Math.min(app.lootPage, Math.max(0, pages - 1))
     const offset = page * perPage
-    loot
-      .slice(offset, offset + perPage)
-      .forEach((item, i) =>
-        itemRow(ui, item, left + 20, y + 61 + i * 47, 282, item.id === taking?.id, !!has(need, item.kind), () =>
-          app.take(item, site?.id)
-        )
-      )
+    const pageLoot = loot.slice(offset, offset + perPage)
+    pageLoot.forEach((item, i) => {
+      const cx = left + 157 + (i - (pageLoot.length - 1) / 2) * 95
+      const age = app.lastFind?.id === item.id ? app.time - app.lastFind.time : 1
+      lootCard(ui, cx, y + 82, item, !!has(need, item.kind), item.id === taking?.id, age, () => app.take(item, site?.id))
+    })
+    if (loot.length) text(c, `共 ${loot.length} 件 · 估价 ${price(loot)} 米币`, left + 157, y + 224, 16, '#88472d')
     if (pages > 1) {
       text(c, `${page + 1} / ${pages}`, left + 156, y + 264, 16, ink)
       ui.button(
@@ -439,9 +537,7 @@ export function fullMap(ui: UI, app: Session) {
   const c = ui.c
   const run = app.run
   ui.clear()
-  const room = Object.values(map.rooms).find(({ rect: [x, y, r, b] }) =>
-    run.pos[0] >= x && run.pos[0] <= r && run.pos[1] >= y && run.pos[1] <= b
-  )
+  const room = roomAt(run.pos)
   ui.sheet(93, 35, 774, 465, room ? `探索地图 · ${room.name}` : map.name)
   local(c, 134, 85, 6.7)
   const rect = ([x, y, r, b]: Point, fill: string) => {
@@ -453,6 +549,7 @@ export function fullMap(ui: UI, app: Session) {
     rect(area.rect, ['#d69456', '#be7149', '#b88767', '#6fa79b'][i])
   }
   for (const [x, y, w, h] of map.walls) rect([x, y, w, h], dark)
+  for (const cover of map.cover) rect(cover.rect, '#512e33')
   for (const s of map.sites) if (s.solid) rect(s.solid, '#663f36')
   drawFog(c, run, 1)
   for (let y = 3; y < map.bounds[3]; y += 5) {
@@ -460,10 +557,19 @@ export function fullMap(ui: UI, app: Session) {
       if (!known(run, [x, y])) oval(c, x, y, 0.18, 0.18, '#ffffff30')
     }
   }
+  for (const p of passages) {
+    if (run.breaches.includes(p.id)) {
+      stroke(c, mint, 1.25, p.a, p.b)
+      for (const [x, y] of [p.a, p.b]) oval(c, x, y, 0.8, 0.8, mint, ink, 0.18)
+    } else if (known(run, p.a) || known(run, p.b)) {
+      const point = known(run, p.a) ? p.tunnel[0] : p.tunnel[p.tunnel.length - 1]
+      teeth(c, point[0], point[1], 0.14)
+    }
+  }
   for (const e of map.exits) {
     if (!known(run, e.at)) continue
     const color = overload(run, e) ? '#775c58' : e.id === 'A' ? '#fff5c0' : '#92ffbd'
-    const route = path(run.pos, e.at, run.explored)
+    const route = path(run.pos, e.at, run.explored, mouseTerrain(run))
     if (route.length) stroke(c, color, 0.42, [...center(run.pos)], ...route)
     oval(c, e.at[0], e.at[1], 2, 2, color, ink, 0.3)
     text(c, e.id, e.at[0], e.at[1], 2.8, ink)
@@ -477,7 +583,7 @@ export function fullMap(ui: UI, app: Session) {
     if (known(run, timer.at) && run.timers.includes(timer.id) && !run.usedTimers.includes(timer.id))
       text(c, timer.id, timer.at[0], timer.at[1], 2.2, paper, 'center', ink, 0.5)
   }
-  if (inView(run.pos, run.owner.pos)) oval(c, run.owner.pos[0], run.owner.pos[1], 1.45, 1.45, '#fb5538', ink, 0.4)
+  if (canSee(run, run.owner.pos)) oval(c, run.owner.pos[0], run.owner.pos[1], 1.45, 1.45, '#fb5538', ink, 0.4)
   if (map.exits.some(e => distance(e.at, run.pos) < 1.5)) {
     oval(c, run.pos[0], run.pos[1], 2.4, 2.4, '', '#48e8d1', 0.48)
   } else oval(c, run.pos[0], run.pos[1], 1.3, 1.3, '#48e8d1', ink, 0.4)
@@ -485,13 +591,21 @@ export function fullMap(ui: UI, app: Session) {
   text(c, clock(remaining(run)), 738, 106, 26, ink)
   for (const [i, e] of map.exits.entries()) {
     const found = known(run, e.at)
-    text(c, `${e.id}  ${found ? e.name : '未知出口'}`, 740, 164 + i * 103, 20, ink)
+    text(c, `${e.id}  ${found ? e.name : '未知出口'}`, 740, 150 + i * 76, 20, ink)
     const capacity = found ? `${e.maxSlots ?? run.capacity} 格  ·  ` : ''
-    text(c, capacity + returnHint(run, e), 740, 205 + i * 103, 19, '#9d4827')
+    text(c, capacity + returnHint(run, e), 740, 182 + i * 76, 19, '#9d4827')
   }
-  text(c, '沿已探索的路步行估时', 740, 366, 16, '#77402e')
-  oval(c, 681, 421, 7, 7, '#48e8d1', ink, 2)
-  text(c, '你', 705, 421, 17, ink)
-  oval(c, 751, 421, 7, 7, '#fb5538', ink, 2)
-  text(c, '主人', 790, 421, 17, ink)
+  text(c, '沿已探索的路步行估时', 740, 298, 16, '#77402e')
+  oval(c, 673, 336, 7, 7, '#48e8d1', ink, 2)
+  text(c, '你', 704, 336, 17, ink)
+  oval(c, 751, 336, 7, 7, '#fb5538', ink, 2)
+  text(c, '主人', 790, 336, 17, ink)
+  teeth(c, 673, 370, 0.95)
+  text(c, '可咬', 704, 370, 16, ink)
+  stroke(c, '#33977a', 6, [744, 370], [758, 370])
+  text(c, '鼠道', 790, 370, 16, ink)
+  const { vision, hearing, speedPercent } = alertness(run)
+  text(c, `主人视距 ${vision} 步 · 听距 +${hearing} 步`, 740, 410, 15, '#922e21')
+  text(c, `移速 +${speedPercent}%`, 740, 434, 16, '#922e21')
+  text(c, `回窝任务奖励  +${jobs(run).coins} 米币`, 740, 466, 16, '#257964')
 }

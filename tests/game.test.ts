@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { config, frames, map, owner, price, rules, slots, unit, type ItemId, type Vec } from '../src/core/config'
-import { axis, blocked, center, path, steps, visible } from '../src/core/grid'
+import { axis, blocked, center, distance, mouseTerrain, passages, path, shelter, steps, visible } from '../src/core/grid'
 import type { Command, Input, Run } from '../src/core/model'
-import { explore, inView, known, terrainLight } from '../src/core/perception'
-import { buy, deliver, depart, drawLoot, fresh, sell, settle, trial } from '../src/core/profile'
-import { blockedExit, terminal, tick, travelTime, walkSpeed } from '../src/core/sim'
+import { alertness, inSight, soundPath } from '../src/core/owner'
+import { canSee, explore, inView, known, terrainLight } from '../src/core/perception'
+import { buy, deliver, depart, drawLoot, fresh, jobs, sell, settle, trial } from '../src/core/profile'
+import { blockedExit, foundLoot, nearPassage, terminal, tick, travelTime, walkSpeed } from '../src/core/sim'
 import { Store, type StoragePort } from '../src/platform/store'
 
 function act(run: Run, command: Command, length = 1) {
@@ -433,4 +434,220 @@ test('带入物的卖价排除在单局纪录之外', () => {
   settle(profile, run.id, 'extracted', 'A')
   assert.equal(profile.best?.value, 0)
   assert.equal(profile.stash[kind], 1)
+})
+
+test('所有搜点、巡逻点和鼠道口都可达，咬通后双向缩短鼠路且不改变主人的路线', () => {
+  for (const at of [...owner.patrol, ...map.sites.map(s => s.at)]) assert.ok(Number.isFinite(steps(map.spawn, at)))
+  const untouched = depart(fresh(), 37)
+  for (const p of passages) {
+    const detour = steps(p.a, p.b)
+    const direct = distance(p.a, p.b)
+    assert.ok(Number.isFinite(detour) && detour > direct, p.id)
+    assert.ok(p.tunnel.every(cell => blocked(...cell)), p.id)
+    for (const [from, to] of [[p.a, p.b], [p.b, p.a]]) {
+      const run = depart(fresh(), 37)
+      run.pos = center(from)
+      run.owner.wait = frames(10)
+      run.owner.facing = [0, -1]
+      assert.equal(nearPassage(run)?.p.id, p.id)
+      assert.equal(steps(from, to, undefined, mouseTerrain(run)), detour)
+      assert.equal(canSee(run, to), false)
+      const result = act(run, { type: 'gnaw', id: p.id }, frames(p.seconds))
+      assert.equal(result.save, true, p.id)
+      assert.deepEqual(run.breaches, [p.id])
+      assert.equal(canSee(run, to), true, p.id)
+      assert.equal(steps(from, to, run.explored, mouseTerrain(run)), direct)
+      assert.equal(path(from, to, run.explored, mouseTerrain(run)).length, direct)
+      assert.equal(steps(from, to), detour)
+      assert.equal(steps(from, to, undefined, mouseTerrain(untouched)), detour)
+      advance(run, { x: Math.sign(to[0] - from[0]), y: Math.sign(to[1] - from[1]) }, direct * 10)
+      assert.deepEqual(run.pos, to, p.id)
+      act(run, { type: 'gnaw', id: p.id })
+      assert.equal(run.action, undefined)
+      assert.equal(alertness(run).anger, 20)
+    }
+  }
+})
+
+test('沙发可从前面钻入、藏身和原路退出，内部声源引主人到洞口，咬通才可穿行', () => {
+  const profile = fresh()
+  const run = depart(profile, 37)
+  run.pos = [9, 9]
+  act(run, { type: 'burrow', id: 'sofa' }, frames(0.4))
+  assert.deepEqual(run.pos, [10, 10])
+  assert.equal(shelter(run.pos)?.id, 'sofa')
+  advance(run, { y: 1 }, 15)
+  assert.deepEqual(run.pos, [10, 10])
+  advance(run, { y: -1 }, 10)
+  assert.deepEqual(run.pos, [10, 9])
+  assert.equal(shelter(run.pos), undefined)
+  act(run, { type: 'burrow', id: 'sofa' }, frames(0.4))
+  run.owner.pos = [10, 8]
+  run.owner.facing = [0, 1]
+  run.owner.wait = 5
+  assert.equal(inSight(run.owner, run.pos), false)
+  assert.deepEqual(soundPath(run, run.pos), { target: [10, 9], d: 2 })
+  const first = act(run, { type: 'gnaw', id: 'sofa' })
+  assert.equal(first.sounds[0].type, 'gnaw')
+  assert.equal(run.owner.mode, 'investigate')
+  assert.deepEqual(run.owner.target, [10, 9])
+  advance(run, {}, frames(1.6) - 1)
+  assert.equal(run.owner.sees, false)
+  assert.equal(run.owner.contact, 0)
+  const port = new Memory()
+  assert.ok(new Store(port).save(profile))
+  const copy = new Store(port).load().profile.run!
+  assert.deepEqual(copy.pos, [10, 10])
+  assert.equal(alertness(copy).anger, 20)
+  advance(copy, { y: 1 }, 40)
+  assert.deepEqual(copy.pos, [10, 14])
+  assert.equal(copy.owner.sees, false)
+  assert.ok(Number.isFinite(travelTime(copy, map.exits[0])))
+})
+
+test('远程啃咬无效，移动、取消、追击和超时都不会误开通道或加怒气', () => {
+  const run = depart(fresh(), 37)
+  const bite = { type: 'gnaw', id: 'sofa' } as const
+  assert.equal(act(run, bite).sounds.length, 0)
+  run.pos = [10, 9]
+  act(run, bite, 20)
+  tick(run, { x: -1 })
+  assert.equal(run.action, undefined)
+  act(run, bite, 47)
+  act(run, { type: 'cancel' })
+  assert.equal(run.action, undefined)
+  act(run, bite, 47)
+  Object.assign(run.owner, { pos: [10, 7], facing: [0, 1], exposure: 100 * unit })
+  tick(run)
+  assert.equal(run.owner.mode, 'chase')
+  assert.equal(run.action, undefined)
+  assert.equal(alertness(run).anger, 0)
+  const last = depart(fresh(), 37)
+  last.pos = [10, 9]
+  last.frame = frames(rules.limitSec) - 48
+  assert.equal(act(last, bite, 48).outcome, 'timeout')
+  assert.deepEqual(last.breaches, [])
+})
+
+test('怒气扩大视距和听距，加快巡逻、查看和追逐，达到上限后停止叠加', () => {
+  for (const count of [0, 1, 5, 7]) {
+    const run = depart(fresh(), 37)
+    run.breaches = passages.slice(0, count).map(p => p.id)
+    const level = Math.min(count, 5)
+    assert.deepEqual(alertness(run), { anger: level * 20, vision: 10 + level, hearing: level, speedPercent: level * 6 })
+    run.pos = [15, 6]
+    Object.assign(run.owner, { pos: [4, 6], facing: [1, 0], target: [20, 6] })
+    tick(run)
+    assert.equal(run.owner.sees, count > 0)
+    const speed = 1 + level * 0.06
+    assert.ok(Math.abs(run.owner.pos[0] - 4 - owner.patrolSpeed * speed / 30) < 1e-8)
+    run.pos = [25, 6]
+    run.pending.push({ type: 'gnaw', id: 'noise', radius: 10, pos: [15, 6], due: 2 })
+    const before = run.owner.pos[0]
+    tick(run)
+    assert.equal(run.owner.mode, count ? 'investigate' : 'patrol')
+    if (count) assert.ok(Math.abs(run.owner.pos[0] - before - owner.investigateSpeed * speed / 30) < 1e-8)
+    const start = run.owner.pos[0]
+    run.pos = [9, 6]
+    run.owner.exposure = 100 * unit
+    tick(run)
+    assert.equal(run.owner.mode, 'chase')
+    assert.ok(Math.abs(run.owner.pos[0] - start - owner.chaseSpeed * speed / 30) < 1e-8)
+  }
+})
+
+test('搜索只能先拿已揭晓物品，移动中止后续档换档位，不重复掉落、不重计房间', () => {
+  const profile = fresh()
+  const run = depart(profile, 37)
+  run.pos = [9, 22]
+  const box = run.containers.Z1
+  const [first, second, last] = box.loot
+  const search = { type: 'search', id: 'Z1' } as const
+  const take = { type: 'take', site: 'Z1', id: first.id } as const
+  act(run, search, 39)
+  assert.deepEqual(foundLoot(box), [])
+  assert.equal(tick(run).save, true)
+  assert.deepEqual(foundLoot(box), [first])
+  act(run, { ...take, id: second.id })
+  assert.equal(run.pocket.length, 0)
+  act(run, take)
+  act(run, take)
+  assert.deepEqual(run.pocket, [first])
+  assert.deepEqual(foundLoot(box), [])
+  tick(run, { x: -1 })
+  assert.equal(run.action, undefined)
+  assert.equal(jobs(run).rooms, 0)
+  const port = new Memory()
+  assert.ok(new Store(port).save(profile))
+  const copy = new Store(port).load().profile.run!
+  act(copy, { ...search, fast: true }, 24)
+  assert.equal(copy.action?.elapsed, 48)
+  assert.deepEqual(foundLoot(copy.containers.Z1), [second])
+  assert.equal(act(copy, { ...take, id: second.id }, 24).open, 'Z1')
+  assert.deepEqual(copy.containers.Z1.loot, [last])
+  assert.deepEqual(copy.pocket, [first, second])
+  assert.equal(jobs(copy).rooms, 1)
+  assert.equal(act(copy, search).open, 'Z1')
+  copy.pos = [9, 9]
+  act(copy, { type: 'search', id: 'L1' }, 45)
+  assert.deepEqual(copy.route, ['A', 'Z1', 'L1'])
+  assert.equal(jobs(copy).rooms, 1)
+})
+
+test('两项局内奖励叠加，安全回窝只发一次，失败丢失，下一局清零', () => {
+  const profile = fresh()
+  const run = depart(profile, 37)
+  for (const id of ['sofa', 'parcel', 'west']) {
+    const p = passages.find(p => p.id === id)!
+    run.pos = center(p.a)
+    act(run, { type: 'gnaw', id }, frames(p.seconds))
+  }
+  assert.equal(jobs(run).coins, 18)
+  for (const id of ['L1', 'R1', 'K1']) {
+    run.pos = center(map.sites.find(s => s.id === id)!.at)
+    act(run, { type: 'search', id }, frames(4))
+  }
+  assert.deepEqual(jobs(run), { breaches: 3, rooms: 3, coins: 30 })
+  assert.equal(profile.coins, 0)
+  for (const outcome of ['caught', 'abandoned', 'timeout'] as const) {
+    const failed = structuredClone(profile)
+    assert.equal(settle(failed, run.id, outcome).jobs?.coins, 0)
+    assert.equal(failed.coins, 0)
+  }
+  run.pos = center(map.spawn)
+  const result = act(run, { type: 'extract', id: 'A' }, frames(2))
+  assert.equal(result.outcome, 'extracted')
+  const receipt = settle(profile, run.id, result.outcome, result.exit)
+  assert.equal(receipt.jobs?.coins, 30)
+  assert.equal(receipt.value, 0)
+  assert.equal(settle(profile, run.id, 'extracted', 'A'), receipt)
+  assert.equal(profile.coins, 30)
+  const next = depart(profile, 37)
+  assert.deepEqual(jobs(next), { breaches: 0, rooms: 0, coins: 0 })
+  assert.equal(alertness(next).anger, 0)
+})
+
+test('v0.2 旧局保留原搜点和口袋，补齐藏点并将被新掩体覆盖的对象移到空地', () => {
+  const profile = fresh()
+  const run = depart(profile, 37)
+  run.version = '0.2'
+  Reflect.deleteProperty(run, 'breaches')
+  for (const id of ['Z1', 'Z2', 'Z3', 'Z4']) delete run.containers[id]
+  run.pos = [10, 18]
+  run.owner.pos = [19, 23]
+  run.owner.path = [[20, 23]]
+  run.pocket.push(run.containers.L1.loot.pop()!)
+  run.ground.push({ pos: [22, 2], item: run.containers.L1.loot.pop()! })
+  run.containers.L1.opened = true
+  const port = new Memory()
+  assert.ok(new Store(port).save(profile))
+  const restored = new Store(port).load().profile.run!
+  assert.equal(restored.version, config.designVersion)
+  assert.deepEqual(restored.pocket, run.pocket)
+  assert.deepEqual(restored.containers.L1, run.containers.L1)
+  assert.equal(restored.containers.Z1.loot.length, 3)
+  assert.deepEqual(restored.breaches, [])
+  for (const p of [restored.pos, restored.owner.pos, restored.ground[0].pos]) assert.equal(blocked(...p), false)
+  assert.deepEqual(restored.owner.path, [])
+  tick(restored)
 })

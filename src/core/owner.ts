@@ -1,27 +1,51 @@
 import { frames, hz, owner as tuning, unit, type Point, type Vec } from './config'
-import { center, distance, path, same, steps, visible } from './grid'
+import { center, distance, path, same, shelter, steps, visible } from './grid'
 import type { Events, Owner, OwnerMode, Run, Sound } from './model'
 
 const cosLimit = Math.cos((tuning.visionAngleDeg * Math.PI) / 360)
 
-export function inSight(owner: Owner, pos: Point) {
+export function alertness(run: Run) {
+  const scale = tuning.anger
+  const anger = Math.min(scale.max, run.breaches.length * scale.perBreach)
+  const fraction = anger / scale.max
+  return {
+    anger,
+    vision: tuning.visionRange + fraction * scale.extraVisionAtMax,
+    hearing: fraction * scale.extraHearingAtMax,
+    speedPercent: Math.round(fraction * scale.extraSpeedPercentAtMax),
+  }
+}
+
+export function inSight(owner: Owner, pos: Point, range = tuning.visionRange) {
   const d = distance(owner.pos, pos)
-  if (d > tuning.visionRange) return false
+  if (d > range || shelter(pos)) return false
   const dot = owner.facing[0] * (pos[0] - owner.pos[0]) + owner.facing[1] * (pos[1] - owner.pos[1])
   return (d <= tuning.nearRange360 || dot >= d * cosLimit) && visible(owner.pos, pos)
 }
 
-function audible(owner: Owner, sounds: Sound[]) {
+// A noise inside a passage leads the owner to a reachable mouth, never into the wall.
+export function soundPath(run: Run, pos: Point) {
+  const from = center(run.owner.pos)
+  const hole = shelter(pos)
+  if (!hole) return { target: pos, d: steps(from, pos) }
+  const via = (target: Point) => ({ target, d: steps(from, target) + distance(target, pos) })
+  const a = via(hole.a)
+  if (!run.breaches.includes(hole.id)) return a
+  const b = via(hole.b)
+  return b.d < a.d ? b : a
+}
+
+function audible(run: Run, sounds: Sound[], hearing: number) {
   const priority = tuning.noiseTieBreak
   return sounds
-    .map(sound => ({ sound, d: steps(center(owner.pos), sound.pos) }))
-    .filter(({ sound, d }) => d <= sound.radius)
+    .map(sound => ({ sound, ...soundPath(run, sound.pos) }))
+    .filter(({ sound, d }) => d <= sound.radius + hearing)
     .sort(
       (a, b) =>
         priority.indexOf(a.sound.type) - priority.indexOf(b.sound.type) ||
         a.d - b.d ||
         (a.sound.id < b.sound.id ? -1 : 1)
-    )[0]?.sound
+    )[0]?.target
 }
 
 function direct(owner: Owner, mode: OwnerMode, pos: Point) {
@@ -53,7 +77,7 @@ function lookAround(owner: Owner) {
   else owner.facing = [x, y]
 }
 
-function advance(owner: Owner) {
+function advance(owner: Owner, speedPercent: number) {
   if (owner.wait) {
     if (owner.mode !== 'patrol') lookAround(owner)
     if (--owner.wait === 0) {
@@ -69,7 +93,7 @@ function advance(owner: Owner) {
         ? tuning.investigateSpeed
         : tuning.patrolSpeed
   if (!owner.path.length && !same(owner.pos, owner.target)) owner.path = path(owner.pos, owner.target)
-  let budget = speed / hz
+  let budget = (speed * (1 + speedPercent / 100)) / hz
   while (owner.path.length && budget > 1e-9) {
     const next = owner.path[0]
     const dir: Vec = [Math.sign(next[0] - owner.pos[0]), Math.sign(next[1] - owner.pos[1])]
@@ -101,18 +125,19 @@ function advance(owner: Owner) {
 
 export function updateOwner(run: Run, events: Events) {
   const o = run.owner
+  const { vision, hearing, speedPercent } = alertness(run)
   const prior = o.mode
-  o.sees = inSight(o, run.pos)
+  o.sees = inSight(o, run.pos, vision)
   const rate = o.sees ? tuning.exposurePerSec[run.gait] : -tuning.decayPerSec
   o.exposure = Math.max(0, Math.min(tuning.exposureMax * unit, o.exposure + (rate * unit) / hz))
   if (o.sees && (o.exposure >= tuning.exposureMax * unit || o.mode === 'trace' || o.mode === 'chase')) {
     direct(o, 'chase', run.pos)
   } else if (o.mode !== 'chase' && events.sounds.length) {
-    const noise = audible(o, events.sounds)
-    if (noise) direct(o, 'investigate', noise.pos)
+    const target = audible(run, events.sounds, hearing)
+    if (target) direct(o, 'investigate', target)
   }
-  advance(o)
-  o.sees = inSight(o, run.pos)
+  advance(o, speedPercent)
+  o.sees = inSight(o, run.pos, vision)
   const touching = o.mode === 'chase' && o.sees && distance(o.pos, run.pos) <= tuning.contactRange
   o.contact = touching ? o.contact + 1 : 0
   if (o.mode === 'chase' && prior !== 'chase') {

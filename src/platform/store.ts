@@ -1,7 +1,6 @@
 import { config } from '../core/config'
 import type { Profile } from '../core/model'
-import { fresh } from '../core/profile'
-import { restoreTrail } from '../core/perception'
+import { fresh, restoreRun } from '../core/profile'
 
 export interface StoragePort {
   read(key: string): string | null
@@ -30,7 +29,7 @@ function decode(raw: string): Snapshot | undefined {
   const snapshot: Snapshot = JSON.parse(payload)
   const p = snapshot.profile
   if (!Number.isInteger(snapshot.revision) || p.schema !== config.save.schemaVersion) return
-  if (p.run && p.run.version !== config.designVersion) return
+  if (p.run && p.run.version !== config.designVersion && p.run.version !== '0.2') return
   return snapshot
 }
 
@@ -63,11 +62,7 @@ export class Store {
     }
     this.revision = latest?.revision ?? 0
     const profile = latest?.profile ?? fresh()
-    if (profile.run) {
-      const run = profile.run
-      delete run.action
-      if (!run.explored) restoreTrail(run)
-    }
+    if (profile.run) restoreRun(profile.run)
     return { profile, corrupt: damaged && !latest, recovered: damaged ? latest?.time : undefined }
   }
 

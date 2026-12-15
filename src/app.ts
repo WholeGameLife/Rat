@@ -1,7 +1,7 @@
 import { has, items, map, quests, rules, slots, type Item, type ItemId, type Start } from './core/config'
 import { type Command, type Profile, type Run, type Target } from './core/model'
 import { buy, deliver, depart, fresh, missing, sell, settle, trial } from './core/profile'
-import { blockedExit, nearby, overload, tick } from './core/sim'
+import { blockedExit, nearby, nearPassage, overload, tick } from './core/sim'
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
@@ -18,6 +18,7 @@ export class Session {
   carry?: ItemId
   selected?: ItemId
   site?: string
+  lastFind?: { id: string; time: number }
   lootPage = 0
   picked?: string
   incoming?: string
@@ -193,6 +194,7 @@ export class Session {
 
   closeBag() {
     this.panel = 'run'
+    this.lastFind = undefined
     this.prompt = undefined
     this.site = this.incoming = this.picked = undefined
     this.exchange = []
@@ -219,6 +221,14 @@ export class Session {
     this.commands.push(type === 'search' ? { type, id, fast } : { type, id })
   }
 
+  tunnel(type: 'gnaw' | 'burrow') {
+    if (this.panel !== 'run' || this.run.action || this.mapOpen) return
+    const near = nearPassage(this.run)
+    if (!near || (type === 'burrow' ? !near.canHide : near.open)) return
+    if (type === 'gnaw' && this.run.owner.mode === 'chase') return this.notify('先甩掉主人再咬！')
+    this.commands.push({ type, id: near.p.id })
+  }
+
   stopExtract() {
     this.commands = this.commands.filter(cmd => cmd.type !== 'extract')
     if (this.run?.action?.type === 'extract') delete this.run.action
@@ -228,6 +238,7 @@ export class Session {
     const previous = slots(this.run.pocket)
     const after = previous + items[item.kind].slots
     if (after > this.run.capacity) {
+      if (this.run.action?.type === 'search') return this.notify('口袋装不下，翻完可以交换')
       if (this.panel !== 'bag') this.toggleBag()
       this.incoming = item.id
       this.exchange = []
@@ -276,6 +287,7 @@ export class Session {
     const sprint = this.sprint || !!down('ShiftLeft', 'ShiftRight')
     const command = this.commands.shift()
     const run = this.run
+    const searching = run.action?.type === 'search'
     if (__DEBUG__ && command) console.info('动作', run.version, run.id, run.seed, run.frame + 1, command)
     const events = tick(run, { x, y, sprint, command })
     if (events.outcome) {
@@ -291,7 +303,11 @@ export class Session {
       this.prompt = undefined
       this.focus = undefined
       if (run.owner.mode === 'chase') this.mapOpen = false
-    } else if (events.open) this.toggleBag(events.open)
+    } else if (events.open) {
+      this.toggleBag(events.open)
+      const loot = run.containers[events.open].loot
+      if (searching && loot.length) this.lastFind = { id: loot[loot.length - 1].id, time: this.time }
+    }
     if (events.notice) this.notify(events.notice)
     if (events.save) this.save()
     this.ripples = this.ripples.filter(r => this.time - r.start < 0.8)

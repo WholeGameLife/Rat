@@ -1,9 +1,11 @@
 import { map, owner, rules, slots, type Point, type Site, type Vec } from '../core/config'
-import { ray } from '../core/grid'
+import { distance, ray, shelter } from '../core/grid'
 import type { Run, Sound } from '../core/model'
-import { inView } from '../core/perception'
-import { overload } from '../core/sim'
+import { alertness } from '../core/owner'
+import { canSee } from '../core/perception'
+import { nearPassage, overload } from '../core/sim'
 import { drawFog } from './fog'
+import { drawCover, drawPassages } from './scenery'
 import {
   box,
   finish,
@@ -172,6 +174,20 @@ function furniture(c: Ctx, site: Site, open: boolean) {
     box(c, 6, 2, w - 12, h * 0.7 - 15, 22, '#875235', ink, 2)
     for (let i = 0; i < Math.floor(w / 34); i++)
       itemIcon(c, grain ? 'oat' : i % 2 ? 'ribbon' : 'lint', 22 + i * 34, h * 0.32, 1.02)
+  } else if (site.pool === 'keepsake' || site.pool === 'treat') {
+    const tin = site.pool === 'treat'
+    const main = tin ? '#c64743' : '#774776'
+    const light = tin ? '#ff9072' : '#c88cc2'
+    box(c, 0, 0, w, h, 17, main, ink, 4)
+    box(c, 0, -9, w, h - 8, 17, gradient(c, 0, h, light, main), ink, 3)
+    box(c, 7, -2, w - 14, h - 23, 13, '', gold, 2)
+    if (open) box(c, 10, 1, w - 20, h - 29, 12, '#4f2333', ink, 3)
+    else {
+      itemIcon(c, tin ? 'berry' : 'stamp', w / 2, h / 2 - 13, 1.2)
+      for (const sign of [-1, 1]) spark(c, w / 2 + sign * 43, h / 2 - 13, 9)
+    }
+    box(c, w / 2 - 14, h - 28, 28, 22, 7, gold, ink, 2.5)
+    oval(c, w / 2, h - 17, 4, 4, ink)
   } else {
     const toy = site.pool === 'toybox'
     const cold = site.pool === 'fresh'
@@ -195,17 +211,31 @@ function furniture(c: Ctx, site: Site, open: boolean) {
 }
 
 function mouseSprite(c: Ctx, run: Run, t: number) {
-  const cycle = run.gait === 'idle' ? t * 2.6 : t * (run.gait === 'sprint' ? 25 : 15)
+  const action = run.action
+  const digging = action?.type === 'search'
+  const biting = action?.type === 'gnaw'
+  const idle = run.gait === 'idle' ? 2.6 : run.gait === 'sprint' ? 25 : 15
+  const cycle = t * (biting ? 29 : digging ? (action.fast ? 26 : 15) : idle)
   const bounce = Math.sin(cycle)
-  const busy = run.action && run.action.type !== 'extract'
-  local(c, run.pos[0] * tile, run.pos[1] * tile)
+  const burrow = action?.type === 'burrow'
+  const busy = action && action.type !== 'extract'
+  const hole = shelter(run.pos)
+  const near = burrow || biting ? nearPassage(run) : undefined
+  const end = near && !hole ? (burrow ? near.p.tunnel[0] : near.mouth) : run.pos
+  const blend = burrow ? action.elapsed / action.duration : biting ? Math.min(1, action.elapsed / 9) : 0
+  const x = run.pos[0] + (end[0] - run.pos[0]) * blend
+  const y = run.pos[1] + (end[1] - run.pos[1]) * blend
+  const size = hole ? 0.69 : burrow ? 1 - blend * 0.31 : 1
+  local(c, x * tile, y * tile, size)
   oval(c, 0, 9, 23, 11, '#35182766')
-  if (run.action?.type === 'extract')
+  if (hole) oval(c, 0, 0, 27, 26, '#291c37bb', '#86eac2', 3)
+  if (action?.type === 'extract')
     c.scale(
-      1 - (0.56 * run.action.elapsed) / run.action.duration,
-      1 - (0.56 * run.action.elapsed) / run.action.duration
+      1 - (0.56 * action.elapsed) / action.duration,
+      1 - (0.56 * action.elapsed) / action.duration
     )
   c.rotate(Math.atan2(run.facing[1], run.facing[0]) + (busy ? 0.15 * bounce : 0))
+  if (biting || digging) c.translate((biting ? 4 : 2.5) * bounce, 0)
   const tail = [
     [-14, 0],
     [-33, 4, -29, -18, -43, -9 + 4 * bounce],
@@ -228,6 +258,20 @@ function mouseSprite(c: Ctx, run: Run, t: number) {
     oval(c, 16, side * 6 - 1, 1, 1, paper)
   }
   oval(c, 22, 0, 5, 6, '#fff1cc')
+  if (digging || biting) {
+    for (const side of [-1, 1]) {
+      if (digging) oval(c, 23 + side * 6 * bounce, side * 11, 7, 5, '#ffcd97', ink, 2)
+      else box(c, 24, side * 4 - 2.5, 9 + 2 * bounce, 5, 1.5, paper, ink, 1.4)
+    }
+    for (let i = 0; i < 6; i++) {
+      const u = (cycle / (tau * 1.7) + i / 6) % 1
+      const side = i % 2 ? -1 : 1
+      local(c, 29 - u * 24, side * (9 + u * 33), 1 - u, side * u * 6)
+      if (biting) box(c, -4, -3, 9, 6, 2, i % 3 ? paper : gold, ink, 1.5)
+      else spark(c, 0, 0, 6, i % 3 ? paper : gold)
+      c.restore()
+    }
+  }
   oval(c, 26 + bounce, 0, 3.5, 3.5, '#c9413d', ink, 1.5)
   c.restore()
 }
@@ -239,7 +283,8 @@ function slippers(c: Ctx, run: Run, t: number) {
   const y = o.pos[1] * tile
   const angle = Math.atan2(o.facing[1], o.facing[0])
   const spread = (owner.visionAngleDeg * Math.PI) / 360
-  const light = c.createRadialGradient(x, y, 10, x, y, owner.visionRange * tile)
+  const { vision, speedPercent } = alertness(run)
+  const light = c.createRadialGradient(x, y, 10, x, y, vision * tile)
   light.addColorStop(0, danger ? '#e63127ab' : '#ff9c3899')
   light.addColorStop(1, danger ? '#d51c353d' : '#ffdd492b')
   c.beginPath()
@@ -248,7 +293,7 @@ function slippers(c: Ctx, run: Run, t: number) {
     const a = angle - spread + (spread * 2 * i) / 100
     const dx = Math.cos(a)
     const dy = Math.sin(a)
-    const d = ray(o.pos, dx, dy, owner.visionRange) * tile
+    const d = ray(o.pos, dx, dy, vision) * tile
     c.lineTo(x + d * dx, y + d * dy)
   }
   c.closePath()
@@ -256,10 +301,10 @@ function slippers(c: Ctx, run: Run, t: number) {
   local(c, x, y, 1, angle)
   oval(c, -7, 0, 56, 45, '#34183066')
   for (const side of [-1, 1]) {
-    local(c, o.wait ? 0 : side * 14 * Math.sin(t * 7), side * 19)
+    local(c, o.wait ? 0 : side * 14 * Math.sin(t * 7 * (1 + speedPercent / 100)), side * 19)
     box(c, -40, -15, 79, 31, 15, '#eed2a5', ink, 3.5)
-    box(c, -5, -15, 44, 31, 12, '#516071', ink, 3)
-    for (const a of [3, 12, 21]) stroke(c, '#7d98a7', 4, [a, -12], [a + 3, 11])
+    box(c, -5, -15, 44, 31, 12, speedPercent ? '#a13f39' : '#516071', ink, 3)
+    for (const a of [3, 12, 21]) stroke(c, speedPercent ? '#f1844b' : '#7d98a7', 4, [a, -12], [a + 3, 11])
     oval(c, -17, 0, 19, 15, '#49505c', ink, 3)
     c.restore()
   }
@@ -280,15 +325,21 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
   c.clip()
   box(c, 0, 0, w * tile, h * tile, 0, '#a5724e')
   for (const [key, room] of Object.entries(map.rooms)) floor(c, key, room.rect, -ox, -oy, right, bottom)
-  for (const rect of [[0, 0, w, 0], [0, h, w, h], [0, 0, 0, h], [w, 0, w, h], ...map.walls]) wall(c, rect)
+  for (const rect of [[0, 0, w, 0], [0, h, w, h], [0, 0, 0, h], [w, 0, w, h], ...map.walls]) {
+    const [x, y, a, b] = rect
+    if (x * tile > right + tile || y * tile > bottom + tile || a * tile < -ox - tile || b * tile < -oy - tile) continue
+    wall(c, rect)
+  }
+  drawCover(c, tile, -ox, -oy, right, bottom)
   for (const s of map.sites) {
     const x = s.at[0] * tile
     const y = s.at[1] * tile
     if (x < -ox - 400 || x > right + 400 || y < -oy - 240 || y > bottom + 240) continue
     furniture(c, s, run.containers[s.id]?.opened)
   }
+  drawPassages(c, run, tile, t)
   for (const exit of map.exits) {
-    if (!inView(run.pos, exit.at)) continue
+    if (!canSee(run, exit.at)) continue
     const blocked = overload(run, exit) > 0
     local(c, exit.at[0] * tile, exit.at[1] * tile)
     if (!blocked) glow(c, 0, -4, 72 + 5 * Math.sin(t * 3), 'rgba(255,241,77,0.85)')
@@ -299,7 +350,7 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     c.restore()
   }
   for (const timer of map.timers)
-    if (run.timers.includes(timer.id) && inView(run.pos, timer.at)) {
+    if (run.timers.includes(timer.id) && canSee(run, timer.at)) {
       local(c, timer.at[0] * tile, timer.at[1] * tile)
       oval(c, 0, 4, 20, 19, run.usedTimers.includes(timer.id) ? '#77616a' : '#e95041', ink, 3)
       box(c, -7, -20, 14, 8, 4, '#ffb85a', ink)
@@ -310,13 +361,16 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     }
   for (const s of map.sites) {
     const boxState = run.containers[s.id]
-    if (!boxState || !inView(run.pos, s.at)) continue
+    if (!boxState || !canSee(run, s.at)) continue
+    if (run.action?.type === 'search' && s.id === run.action.id) continue
+    if (run.action?.type === 'gnaw' && distance(run.pos, s.at) < 3) continue
     const x = s.at[0] * tile
     const y = s.at[1] * tile
     if (x < -ox - 100 || x > right + 100 || y < -oy - 70 || y > bottom + 70) continue
     const empty = !boxState.loot.length
     const dy = empty ? 0 : 4 * Math.sin(t * 2.9)
-    const label = `${s.id}  ${empty ? '已搜空' : s.name}`
+    const resume = boxState.search?.done
+    const label = `${s.id}  ${empty ? '已搜空' : s.name}${resume ? ' · 续' : ''}`
     const size = label.length * 15 + 8
     oval(c, x, y, 20, 10, '#ffeb9836', empty ? '#8d695b' : '#ffe58c', 2.5)
     box(c, x - size / 2, y - 67 + dy, size, 29, 13, '#43242be6', empty ? '#ab8573' : '#ffcc69', 2)
@@ -339,17 +393,17 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
       itemIcon(c, 'lint', x + 33, y + 18, 0.78)
   }
   for (const ground of run.ground) {
-    if (inView(run.pos, ground.pos)) itemIcon(c, ground.item.kind, ground.pos[0] * tile + 19, ground.pos[1] * tile + 8, 0.76)
+    if (canSee(run, ground.pos)) itemIcon(c, ground.item.kind, ground.pos[0] * tile + 19, ground.pos[1] * tile + 8, 0.76)
   }
   for (const ripple of ripples) {
     const u = (t - ripple.start) / 0.8
     if (u >= 1 || u < 0) continue
     c.globalAlpha = 1 - u
-    const r = tile * ripple.radius * u
+    const r = tile * (ripple.radius + alertness(run).hearing) * u
     oval(c, ripple.pos[0] * tile, ripple.pos[1] * tile, r, r, '', '#fff4ab', 3)
     c.globalAlpha = 1
   }
-  if (inView(run.pos, run.owner.pos)) slippers(c, run, t)
+  if (canSee(run, run.owner.pos)) slippers(c, run, t)
   drawFog(c, run, tile)
   c.restore()
   mouseSprite(c, run, t)

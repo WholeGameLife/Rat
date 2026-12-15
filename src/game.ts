@@ -1,7 +1,7 @@
 import { Session } from './app'
 import { hz, map, rules } from './core/config'
 import { distance } from './core/grid'
-import { inView } from './core/perception'
+import { canSee } from './core/perception'
 import { createHost } from './platform/host'
 import { Store } from './platform/store'
 import { drawDen } from './view/den'
@@ -162,7 +162,7 @@ host.listen({
     }
     const [ox, oy] = camera(app.run.pos, screen.width, screen.height, screen.edge)
     const pos = [(x - ox) / tile, (y - oy) / tile]
-    const marker = map.sites.find(s => distance(pos, s.at) < 1.25 && inView(app.run.pos, s.at))
+    const marker = map.sites.find(s => distance(pos, s.at) < 1.25 && canSee(app.run, s.at))
     if (marker) app.focus = marker.id
   },
   move(id, px, py) {
@@ -216,6 +216,8 @@ host.listen({
     app.keys.add(code)
     if (code === 'KeyM' && app.panel === 'run') app.mapOpen = true
     if (code === 'KeyB') app.toggleBag()
+    if (code === 'KeyQ') app.tunnel('burrow')
+    if (code === 'KeyR') app.tunnel('gnaw')
     if (code === 'KeyE' || code === 'Space') app.interact()
     if (code === 'KeyF' && app.target?.type === 'search') app.interact(true)
   },
