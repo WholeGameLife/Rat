@@ -1,13 +1,14 @@
 import { Session } from './app'
-import { hz, map, rules } from './core/config'
+import { hz, map, rules, scenarios } from './core/config'
 import { distance } from './core/grid'
 import { canSee } from './core/perception'
 import { createHost } from './platform/host'
 import { Store } from './platform/store'
 import { drawDen } from './view/den'
 import { home, homePanel, receipt } from './view/home'
-import { bag, fullMap, hud } from './view/hud'
+import { fullMap, hud } from './view/hud'
 import { box, dark, ink, paper, text } from './view/paint'
+import { bag, dragItem, endDrag } from './view/search'
 import { UI } from './view/widgets'
 import { camera, drawWorld, tile } from './view/world'
 
@@ -16,6 +17,11 @@ let screen = host.resize()
 const c = host.canvas.getContext('2d')!
 const ui = new UI(c)
 const app = new Session(new Store(host.storage))
+if (__WEB__ && __DEBUG__ && !app.error) {
+  const scene = new URLSearchParams(location.search).get('scene')
+  const start = scenarios.find(id => id === scene)
+  if (start) app.launch(start)
+}
 let hidden = false
 let previous = 0
 let accumulator = 0
@@ -56,6 +62,7 @@ function draw() {
   c.setTransform(ratio, 0, 0, ratio, 0, 0)
   c.lineCap = 'round'
   c.lineJoin = 'round'
+  ui.menuBottom = menuBottom
   ui.clear()
   if (app.profile.run) {
     drawWorld(c, app.run, width, height, edge, app.time, app.ripples)
@@ -143,11 +150,12 @@ function render(now = Date.now()) {
 
 host.listen({
   down(id, px, py) {
+    if (app.drag) return
     const x = px / screen.scale
     const y = py / screen.scale
     const press = ui.hit(x, y)
     if (press) {
-      press(id)
+      press(id, x, y)
       draw()
       return
     }
@@ -166,6 +174,7 @@ host.listen({
     if (marker) app.focus = marker.id
   },
   move(id, px, py) {
+    if (app.drag?.id === id) return dragItem(app.drag, px / screen.scale, py / screen.scale)
     const stick = app.stick
     if (stick?.id !== id) return
     const dx = px / screen.scale - stick.x
@@ -174,7 +183,12 @@ host.listen({
     stick.dx = dx / scale
     stick.dy = dy / scale
   },
-  up(id, cancel) {
+  up(id, cancel, px, py) {
+    if (app.drag?.id === id) {
+      endDrag(app, screen, px / screen.scale, py / screen.scale, cancel)
+      draw()
+      return
+    }
     if (app.stick?.id === id) app.stick = undefined
     if (app.mapTouch === id) {
       app.mapTouch = undefined
@@ -190,6 +204,7 @@ host.listen({
     }
     if (cancel && app.active) {
       app.commands = []
+      if (app.panel === 'bag' && app.run.action?.type === 'search') app.closeBag()
       delete app.run.action
     }
   },
@@ -213,6 +228,10 @@ host.listen({
       return
     }
     if (!app.active) return
+    if (code === 'KeyR' && app.panel === 'bag') {
+      app.rotateItem()
+      return
+    }
     app.keys.add(code)
     if (code === 'KeyM' && app.panel === 'run') app.mapOpen = true
     if (code === 'KeyB') app.toggleBag()

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "designVersion": "0.3",
+  "designVersion": "0.4",
   "title": "鼠鼠满兜",
   "units": {
     "distance": "步",
@@ -36,7 +36,6 @@
     "startingCarryTypes": [
       "food"
     ],
-    "pocketSlots": 6,
     "heavyFromSlots": 5,
     "heavySpeedFactor": 0.9,
     "extractRequiresHidden": true,
@@ -47,10 +46,7 @@
     "searchNoiseAt": "start",
     "groundDrop": true,
     "moveAxes": 4,
-    "viewSteps": [
-      32,
-      18
-    ],
+    "viewSteps": [20, 11.25],
     "seedAlgorithm": "xorshift32",
     "gateOnExposure": 0,
     "interactionInterruptOn": [
@@ -73,6 +69,7 @@
       20,
       30
     ],
+    "searchSecondsByRarity": [0.8, 1.4, 2.5, 4],
     "collectionMode": "firstExtract",
     "hungerFirstNoise": "atZero",
     "ownerAwarenessCueSteps": 12,
@@ -142,8 +139,8 @@
       "sprint": 5.4
     },
     "vision": {
-      "clearRadius": 4.5,
-      "range": 9
+      "clearRadius": 6,
+      "range": 11
     },
     "noise": {
       "sneak": 0,
@@ -198,44 +195,44 @@
     "lostPauseSec": 3,
     "patrol": [
       [
-        58,
+        70,
         10
       ],
       [
-        43,
-        12
+        51,
+        15
       ],
       [
-        29,
-        12
+        37,
+        15
       ],
       [
-        16,
-        20
+        18,
+        25
       ],
       [
-        16,
-        34
+        18,
+        41
       ],
       [
-        21,
-        42
+        27,
+        51
       ],
       [
-        43,
-        42
+        51,
+        51
       ],
       [
-        54,
-        39
+        66,
+        48
       ],
       [
-        54,
-        24
+        66,
+        29
       ],
       [
-        60,
-        13
+        72,
+        16
       ]
     ],
     "startPatrolIndex": 0,
@@ -305,102 +302,102 @@
     "bounds": [
       0,
       0,
-      72,
-      56
+      88,
+      66
     ],
     "walls": [
       [
-        36,
+        44,
         1,
-        36,
-        9
+        44,
+        10
       ],
       [
-        36,
-        15,
-        36,
-        39
+        44,
+        17,
+        44,
+        48
       ],
       [
-        36,
-        45,
-        36,
-        55
+        44,
+        54,
+        44,
+        65
       ],
       [
         1,
-        28,
-        13,
-        28
+        33,
+        16,
+        33
       ],
       [
-        19,
-        28,
-        51,
-        28
+        24,
+        33,
+        61,
+        33
       ],
       [
-        57,
-        28,
-        71,
-        28
+        69,
+        33,
+        87,
+        33
       ],
-      [22, 1, 22, 4],
-      [1, 18, 5, 18],
-      [13, 18, 13, 24],
-      [25, 24, 30, 24],
-      [31, 17, 31, 24],
-      [48, 1, 48, 8],
-      [37, 8, 42, 8],
-      [56, 21, 59, 21],
-      [59, 22, 59, 25],
-      [19, 29, 19, 32],
-      [1, 40, 9, 40],
-      [19, 46, 19, 49],
-      [19, 45, 22, 45],
-      [46, 45, 46, 52],
-      [47, 49, 53, 49],
-      [59, 41, 59, 44],
-      [67, 48, 67, 52]
+      [28, 1, 28, 4],
+      [1, 23, 5, 23],
+      [15, 23, 15, 29],
+      [31, 29, 38, 29],
+      [39, 22, 39, 29],
+      [56, 1, 56, 8],
+      [45, 8, 50, 8],
+      [68, 26, 71, 26],
+      [71, 27, 71, 30],
+      [25, 34, 25, 38],
+      [1, 49, 9, 49],
+      [25, 55, 25, 58],
+      [25, 54, 28, 54],
+      [54, 54, 54, 61],
+      [55, 58, 61, 58],
+      [71, 50, 71, 53],
+      [81, 57, 81, 61]
     ],
     "cover": [
-      { "style": "plant", "rect": [2, 10, 4, 13] },
-      { "style": "books", "rect": [13, 2, 18, 4] },
-      { "style": "carton", "rect": [20, 8, 22, 11] },
-      { "style": "carton", "rect": [9, 18, 12, 19] },
-      { "style": "books", "rect": [19, 22, 21, 26] },
-      { "style": "plant", "rect": [32, 14, 34, 16] },
-      { "style": "plant", "rect": [33, 25, 35, 27] },
-      { "style": "dishes", "rect": [51, 4, 57, 6] },
-      { "style": "dishes", "rect": [63, 10, 68, 12] },
-      { "style": "plant", "rect": [39, 15, 41, 17] },
-      { "style": "carton", "rect": [49, 21, 51, 25] },
-      { "style": "plant", "rect": [68, 16, 70, 18] },
-      { "style": "blocks", "rect": [13, 39, 16, 42] },
-      { "style": "books", "rect": [23, 38, 24, 40] },
-      { "style": "blocks", "rect": [29, 36, 33, 38] },
-      { "style": "carton", "rect": [28, 44, 32, 46] },
-      { "style": "blocks", "rect": [1, 51, 3, 54] },
-      { "style": "carton", "rect": [49, 30, 51, 34] },
-      { "style": "dishes", "rect": [57, 30, 61, 32] },
-      { "style": "dishes", "rect": [49, 41, 53, 43] },
-      { "style": "plant", "rect": [39, 46, 42, 48] },
-      { "style": "carton", "rect": [63, 42, 68, 43] }
+      { "style": "plant", "rect": [1, 10, 5, 14] },
+      { "style": "books", "rect": [13, 1, 24, 4] },
+      { "style": "carton", "rect": [27, 9, 30, 12] },
+      { "style": "carton", "rect": [8, 23, 13, 24] },
+      { "style": "books", "rect": [25, 27, 27, 31] },
+      { "style": "plant", "rect": [39, 18, 42, 21] },
+      { "style": "plant", "rect": [41, 30, 43, 32] },
+      { "style": "dishes", "rect": [59, 3, 69, 6] },
+      { "style": "dishes", "rect": [77, 11, 84, 14] },
+      { "style": "plant", "rect": [46, 18, 50, 22] },
+      { "style": "carton", "rect": [57, 26, 59, 30] },
+      { "style": "plant", "rect": [83, 20, 86, 23] },
+      { "style": "blocks", "rect": [15, 48, 18, 51] },
+      { "style": "books", "rect": [29, 46, 31, 50] },
+      { "style": "blocks", "rect": [37, 44, 41, 47] },
+      { "style": "carton", "rect": [36, 53, 40, 55] },
+      { "style": "blocks", "rect": [1, 60, 3, 64] },
+      { "style": "carton", "rect": [57, 35, 59, 41] },
+      { "style": "dishes", "rect": [69, 35, 74, 38] },
+      { "style": "dishes", "rect": [57, 50, 63, 52] },
+      { "style": "plant", "rect": [47, 54, 50, 57] },
+      { "style": "carton", "rect": [77, 50, 84, 52] }
     ],
     "passages": [
-      { "id": "sofa", "name": "沙发", "material": "fabric", "a": [10, 9], "b": [10, 14] },
-      { "id": "parcel", "name": "快递箱", "material": "carton", "a": [10, 17], "b": [10, 20] },
-      { "id": "screen", "name": "木屏风", "material": "wood", "a": [30, 21], "b": [32, 21] },
-      { "id": "pantry", "name": "餐边板", "material": "wood", "a": [47, 5], "b": [49, 5] },
-      { "id": "tea", "name": "茶叶箱", "material": "carton", "a": [48, 23], "b": [52, 23] },
-      { "id": "pillow", "name": "枕垫", "material": "fabric", "a": [10, 44], "b": [10, 52] },
-      { "id": "blocks", "name": "积木箱", "material": "carton", "a": [30, 43], "b": [30, 47] },
-      { "id": "rice", "name": "米纸箱", "material": "carton", "a": [48, 32], "b": [52, 32] },
-      { "id": "sink", "name": "水槽隔板", "material": "wood", "a": [45, 51], "b": [47, 51] },
-      { "id": "west", "name": "玩具房墙板", "material": "wood", "a": [9, 27], "b": [9, 29] },
-      { "id": "north", "name": "餐厅墙板", "material": "wood", "a": [35, 6], "b": [37, 6] },
-      { "id": "east", "name": "厨房墙板", "material": "wood", "a": [65, 27], "b": [65, 29] },
-      { "id": "south", "name": "儿童房墙板", "material": "wood", "a": [35, 51], "b": [37, 51] }
+      { "id": "sofa", "name": "沙发", "material": "fabric", "a": [10, 9], "b": [10, 17] },
+      { "id": "parcel", "name": "快递箱", "material": "carton", "a": [10, 22], "b": [10, 25] },
+      { "id": "screen", "name": "木屏风", "material": "wood", "a": [38, 26], "b": [40, 26] },
+      { "id": "pantry", "name": "餐边板", "material": "wood", "a": [55, 5], "b": [57, 5] },
+      { "id": "tea", "name": "茶叶箱", "material": "carton", "a": [56, 28], "b": [60, 28] },
+      { "id": "pillow", "name": "枕垫", "material": "fabric", "a": [10, 53], "b": [10, 61] },
+      { "id": "blocks", "name": "积木箱", "material": "carton", "a": [38, 52], "b": [38, 56] },
+      { "id": "rice", "name": "米纸箱", "material": "carton", "a": [56, 38], "b": [60, 38] },
+      { "id": "sink", "name": "水槽隔板", "material": "wood", "a": [53, 60], "b": [55, 60] },
+      { "id": "west", "name": "玩具房墙板", "material": "wood", "a": [9, 32], "b": [9, 34] },
+      { "id": "north", "name": "餐厅墙板", "material": "wood", "a": [43, 6], "b": [45, 6] },
+      { "id": "east", "name": "厨房墙板", "material": "wood", "a": [79, 32], "b": [79, 34] },
+      { "id": "south", "name": "儿童房墙板", "material": "wood", "a": [43, 60], "b": [45, 60] }
     ],
     "rooms": {
       "L": {
@@ -408,35 +405,35 @@
         "rect": [
           1,
           1,
-          35,
-          27
+          43,
+          32
         ]
       },
       "D": {
         "name": "餐厅",
         "rect": [
-          37,
+          45,
           1,
-          71,
-          27
+          87,
+          32
         ]
       },
       "R": {
         "name": "儿童房",
         "rect": [
           1,
-          29,
-          35,
-          55
+          34,
+          43,
+          65
         ]
       },
       "K": {
         "name": "厨房",
         "rect": [
-          37,
-          29,
-          71,
-          55
+          45,
+          34,
+          87,
+          65
         ]
       }
     },
@@ -459,8 +456,8 @@
         "id": "B",
         "name": "橱柜后的窄缝",
         "at": [
-          68,
-          50
+          84,
+          59
         ],
         "maxSlots": 4,
         "holdSec": 3
@@ -471,7 +468,7 @@
         "id": "T1",
         "name": "餐厅闹钟",
         "at": [
-          46,
+          54,
           11
         ]
       },
@@ -479,8 +476,8 @@
         "id": "T2",
         "name": "厨房蛋钟",
         "at": [
-          55,
-          36
+          67,
+          43
         ]
       }
     ],
@@ -496,8 +493,8 @@
         "solid": [
           8,
           10,
-          19,
-          13
+          25,
+          16
         ]
       },
       {
@@ -506,7 +503,7 @@
         "pool": "corner",
         "at": [
           4,
-          23
+          28
         ],
         "solid": null
       },
@@ -515,13 +512,13 @@
         "name": "电视柜底抽屉",
         "pool": "cabinet",
         "at": [
-          26,
+          32,
           6
         ],
         "solid": [
-          25,
-          3,
-          32,
+          30,
+          2,
+          41,
           5
         ]
       },
@@ -530,14 +527,14 @@
         "name": "茶几托盘",
         "pool": "tray",
         "at": [
-          24,
-          18
+          30,
+          23
         ],
         "solid": [
-          21,
-          15,
-          26,
-          17
+          27,
+          19,
+          33,
+          22
         ]
       },
       {
@@ -545,14 +542,14 @@
         "name": "餐桌脚边",
         "pool": "tray",
         "at": [
-          50,
-          13
+          58,
+          16
         ],
         "solid": [
-          48,
-          14,
-          58,
-          18
+          56,
+          17,
+          70,
+          23
         ]
       },
       {
@@ -560,13 +557,13 @@
         "name": "谷物袋",
         "pool": "grain",
         "at": [
-          65,
+          79,
           7
         ],
         "solid": [
-          64,
+          78,
           4,
-          69,
+          84,
           6
         ]
       },
@@ -575,14 +572,14 @@
         "name": "礼物盒",
         "pool": "toybox",
         "at": [
-          41,
-          20
+          49,
+          25
         ],
         "solid": [
-          40,
-          21,
-          45,
-          23
+          48,
+          26,
+          53,
+          28
         ]
       },
       {
@@ -590,14 +587,14 @@
         "name": "餐巾篮",
         "pool": "basket",
         "at": [
-          62,
-          22
+          74,
+          27
         ],
         "solid": [
-          63,
-          20,
-          66,
-          24
+          75,
+          25,
+          79,
+          29
         ]
       },
       {
@@ -606,13 +603,13 @@
         "pool": "toybox",
         "at": [
           8,
-          36
+          43
         ],
         "solid": [
           5,
-          33,
-          11,
-          35
+          39,
+          12,
+          42
         ]
       },
       {
@@ -620,14 +617,14 @@
         "name": "手工柜",
         "pool": "cabinet",
         "at": [
-          24,
-          47
+          30,
+          56
         ],
         "solid": [
-          24,
-          48,
-          32,
-          51
+          30,
+          57,
+          41,
+          60
         ]
       },
       {
@@ -636,13 +633,13 @@
         "pool": "soft",
         "at": [
           8,
-          44
+          53
         ],
         "solid": [
           5,
-          45,
-          14,
-          51
+          54,
+          16,
+          60
         ]
       },
       {
@@ -650,14 +647,14 @@
         "name": "编织篮",
         "pool": "basket",
         "at": [
-          27,
-          34
+          33,
+          41
         ],
         "solid": [
-          26,
-          31,
-          31,
-          33
+          32,
+          37,
+          38,
+          40
         ]
       },
       {
@@ -665,14 +662,14 @@
         "name": "米桶",
         "pool": "grain",
         "at": [
-          42,
-          35
+          50,
+          42
         ],
         "solid": [
-          40,
-          31,
-          47,
-          34
+          48,
+          37,
+          55,
+          41
         ]
       },
       {
@@ -680,14 +677,14 @@
         "name": "冰箱门底",
         "pool": "fresh",
         "at": [
-          65,
-          34
+          79,
+          41
         ],
         "solid": [
-          66,
-          31,
-          70,
-          38
+          80,
+          37,
+          86,
+          46
         ]
       },
       {
@@ -695,14 +692,14 @@
         "name": "点心柜",
         "pool": "fresh",
         "at": [
-          61,
-          46
+          73,
+          55
         ],
         "solid": [
-          58,
-          47,
-          64,
-          50
+          70,
+          56,
+          78,
+          60
         ]
       },
       {
@@ -710,15 +707,15 @@
         "name": "水槽角落",
         "pool": "corner",
         "at": [
-          43,
-          51
+          51,
+          60
         ],
         "solid": null
       },
-      { "id": "Z1", "name": "旧邮册", "pool": "keepsake", "at": [9, 22], "solid": [7, 23, 11, 25] },
-      { "id": "Z2", "name": "糖果铁盒", "pool": "treat", "at": [44, 6], "solid": [40, 3, 45, 5] },
-      { "id": "Z3", "name": "宝贝匣", "pool": "keepsake", "at": [18, 50], "solid": [16, 51, 21, 53] },
-      { "id": "Z4", "name": "烘焙罐", "pool": "treat", "at": [52, 52], "solid": [50, 53, 55, 55] }
+      { "id": "Z1", "name": "旧邮册", "pool": "keepsake", "at": [9, 27], "solid": [7, 28, 11, 30] },
+      { "id": "Z2", "name": "糖果铁盒", "pool": "treat", "at": [52, 6], "solid": [48, 3, 53, 5] },
+      { "id": "Z3", "name": "宝贝匣", "pool": "keepsake", "at": [24, 59], "solid": [21, 60, 26, 62] },
+      { "id": "Z4", "name": "烘焙罐", "pool": "treat", "at": [60, 61], "solid": [58, 62, 63, 65] }
     ],
     "walkableRule": "墙、掩体和家具阻挡移动与视线。软垫的 a 端可钻入一格。咬穿后鼠鼠可双向通行，主人仍须绕行。"
   },
@@ -852,16 +849,15 @@
   },
   "pools": {
     "keepsake": {
-      "name": "珍藏盒", "seconds": 4, "noise": 9, "draws": 3,
+      "name": "珍藏盒", "noise": 9, "draws": 3,
       "weights": { "ribbon": 25, "marble": 20, "bell": 20, "top": 12, "stamp": 15, "train": 8 }
     },
     "treat": {
-      "name": "私藏点心", "seconds": 3.5, "noise": 8, "draws": 3,
+      "name": "私藏点心", "noise": 8, "draws": 3,
       "weights": { "peanut": 15, "berry": 30, "toast": 20, "cheese": 30, "stamp": 5 }
     },
     "soft": {
       "name": "软垫缝",
-      "seconds": 1.5,
       "noise": 2,
       "draws": 2,
       "weights": {
@@ -875,7 +871,6 @@
     },
     "corner": {
       "name": "墙角",
-      "seconds": 1,
       "noise": 1,
       "draws": 1,
       "weights": {
@@ -889,7 +884,6 @@
     },
     "cabinet": {
       "name": "抽屉柜",
-      "seconds": 3,
       "noise": 7,
       "draws": 2,
       "weights": {
@@ -903,7 +897,6 @@
     },
     "tray": {
       "name": "桌边",
-      "seconds": 2,
       "noise": 4,
       "draws": 2,
       "weights": {
@@ -917,7 +910,6 @@
     },
     "grain": {
       "name": "粮袋米桶",
-      "seconds": 2.5,
       "noise": 5,
       "draws": 2,
       "weights": {
@@ -931,7 +923,6 @@
     },
     "toybox": {
       "name": "玩具盒",
-      "seconds": 3.5,
       "noise": 8,
       "draws": 2,
       "weights": {
@@ -945,7 +936,6 @@
     },
     "basket": {
       "name": "布篮",
-      "seconds": 2,
       "noise": 3,
       "draws": 2,
       "weights": {
@@ -959,7 +949,6 @@
     },
     "fresh": {
       "name": "冷柜点心",
-      "seconds": 4,
       "noise": 10,
       "draws": 3,
       "weights": {
@@ -1052,7 +1041,7 @@
         }
       },
       "set": {
-        "run.pocketSlots": 7
+        "run.bag": "patch"
       }
     },
     {
@@ -1083,7 +1072,22 @@
     }
   ],
   "slice": {
-    "name": "五格回家",
+    "name": "场景试玩",
+    "sofa": {
+      "at": [10, 9],
+      "seed": 37,
+      "activeQuestId": "Q1",
+      "elapsedSec": 0,
+      "slots": []
+    },
+    "treasure": {
+      "at": [24, 59],
+      "seed": 37,
+      "activeQuestId": "Q3",
+      "elapsedSec": 0,
+      "slots": [],
+      "fixedLoot": { "Z3": ["train", "crumb", "berry"] }
+    },
     "sites": [
       "R1",
       "R2",
@@ -1106,8 +1110,8 @@
     "profileWrites": false,
     "checkpoint": {
       "at": [
-        68,
-        50
+        84,
+        59
       ],
       "elapsedSec": 165,
       "slots": [
@@ -1118,8 +1122,8 @@
       "stamina": 100,
       "satiety": 14,
       "ownerAt": [
-        54,
-        39
+        66,
+        48
       ],
       "ownerFacing": [
         0,
@@ -1159,8 +1163,8 @@
     },
     "searchCheckpoint": {
       "at": [
-        61,
-        46
+        73,
+        55
       ],
       "elapsedSec": 120,
       "slots": [
@@ -1170,8 +1174,8 @@
       "stamina": 100,
       "satiety": 32,
       "ownerAt": [
-        54,
-        39
+        66,
+        48
       ],
       "ownerFacing": [
         0,
@@ -1236,7 +1240,7 @@
           "K1",
           "B"
         ],
-        "steps": 166
+        "steps": 209
       },
       {
         "via": [
@@ -1246,47 +1250,47 @@
           "K3",
           "B"
         ],
-        "steps": 126
+        "steps": 157
       },
       {
         "via": [
           "B",
           "A"
         ],
-        "steps": 108
+        "steps": 133
       },
       {
         "via": [
           "R2",
           "A"
         ],
-        "steps": 61
+        "steps": 76
       },
       {
         "via": [
           "K3",
           "B"
         ],
-        "steps": 11
+        "steps": 15
       },
       {
         "via": [
           "T2",
           "K3"
         ],
-        "steps": 16
+        "steps": 18
       }
     ],
     "searchCheckpoint": {
       "sourceId": "K3",
       "ownerDistance": 14,
       "normal": {
-        "frames": 120,
+        "frames": 75,
         "noise": 10,
         "ownerStateOnSound": "patrol"
       },
       "fast": {
-        "frames": 72,
+        "frames": 45,
         "noise": 16,
         "ownerStateOnSound": "investigate"
       }
@@ -1321,7 +1325,7 @@
         "slots": 5,
         "value": 84,
         "exit": "A",
-        "seconds": 42
+        "seconds": 52
       }
     ],
     "randomDraws": {

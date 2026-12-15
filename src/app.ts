@@ -1,13 +1,19 @@
 import { has, items, map, quests, rules, slots, type Item, type ItemId, type Start } from './core/config'
-import { type Command, type Profile, type Run, type Target } from './core/model'
-import { buy, deliver, depart, fresh, missing, sell, settle, trial } from './core/profile'
-import { blockedExit, nearby, nearPassage, overload, tick } from './core/sim'
+import { mouseTerrain, within } from './core/grid'
+import type { Command, Events, PocketCommand, Profile, Run, Target } from './core/model'
+import { bagOf, dimensions, firstFit, fits, insideBag, overlaps, type BagId, type Placement } from './core/pocket'
+import { buy, deliver, depart, equipBag, fresh, missing, sell, settle, trial } from './core/profile'
+import { blockedExit, editPocket, foundLoot, nearby, nearPassage, overload, tick } from './core/sim'
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
-export type Panel = 'home' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'bag'
+export type Panel = 'home' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'bag'
 type Prompt = { message: string; ok: string; confirm: () => void }
 export type Stick = { id: number; x: number; y: number; dx: number; dy: number }
+export type BagDrag = {
+  id: number; startX: number; startY: number; x: number; y: number
+  grabX: number; grabY: number; moved: boolean
+}
 
 export class Session {
   profile = fresh()
@@ -21,8 +27,8 @@ export class Session {
   lastFind?: { id: string; time: number }
   lootPage = 0
   picked?: string
-  incoming?: string
-  exchange: string[] = []
+  rotated = false
+  drag?: BagDrag
   focus?: string
   mapOpen = false
   mapTouch?: number
@@ -85,6 +91,16 @@ export class Session {
     const list = nearby(this.run)
     return list.find(target => target.id === this.focus) ?? list[0]
   }
+  get loot() {
+    const run = this.run
+    if (this.site) return foundLoot(run.containers[this.site])
+    const terrain = mouseTerrain(run)
+    return run.ground.filter(g => within(run.pos, g.pos, terrain)).map(g => g.item)
+  }
+  get bagSelection() {
+    if (!this.picked) return
+    return this.run.pocket.find(i => i.id === this.picked) ?? this.loot.find(i => i.id === this.picked)
+  }
 
   notify(message: string) {
     this.toast = message
@@ -128,7 +144,8 @@ export class Session {
     this.normal = undefined
     this.start = 'normal'
     this.toast = ''
-    this.panel = 'debug'
+    this.ripples = []
+    this.panel = this.profile.run ? 'pause' : 'debug'
   }
 
   deliver() {
@@ -144,6 +161,17 @@ export class Session {
     this.carry = undefined
     this.notify('升级完成，下次出洞生效')
     this.save()
+  }
+
+  equipBag(id: BagId) {
+    const bag = bagOf(id)
+    const change = () => {
+      if (!equipBag(this.profile, id)) return this.notify('米币或材料还不够')
+      this.notify(`已装备${bag.name}`)
+      this.save()
+    }
+    if (this.profile.ownedBags.includes(id)) return change()
+    this.ask(`花 ${bag.price} 米币购买并装备${bag.name}？`, '购买并装备', change)
   }
 
   sell(single?: ItemId) {
@@ -169,6 +197,7 @@ export class Session {
   }
 
   release() {
+    if (this.panel === 'bag') this.closeBag()
     this.stick = undefined
     this.sprintTouch = this.mapTouch = this.exitTouch = undefined
     this.keys.clear()
@@ -180,24 +209,61 @@ export class Session {
   }
 
   toggleBag(site?: string) {
-    if (!this.active || this.run.action || this.run.owner.mode === 'chase') return
+    if (!this.active || this.run.owner.mode === 'chase') return
     if (this.panel === 'bag' && !site) return this.closeBag()
+    if (this.run.action && this.run.action.type !== 'search') return
+    // Finishing the last search slot must not reset an in-progress drag or rotation.
+    if (this.panel === 'bag' && this.site === site) return
     this.panel = 'bag'
     this.site = site
     this.lootPage = 0
     const food = this.run.pocket.find(i => items[i.kind].satiety)
-    this.picked = (food ?? this.run.pocket[0])?.id
-    this.incoming = undefined
-    this.exchange = []
+    this.selectItem(site ? undefined : food ?? this.run.pocket[0])
     this.mapOpen = false
   }
 
   closeBag() {
+    if (this.run.action?.type === 'search') delete this.run.action
     this.panel = 'run'
     this.lastFind = undefined
     this.prompt = undefined
-    this.site = this.incoming = this.picked = undefined
-    this.exchange = []
+    this.site = undefined
+    this.selectItem()
+  }
+
+  selectItem(item?: Item) {
+    this.drag = undefined
+    this.picked = item?.id
+    this.rotated = item ? this.run.layout[item.id]?.rotated ?? false : false
+  }
+
+  rotateItem() {
+    const item = this.bagSelection
+    if (!item) return
+    const { w, h } = dimensions(item.kind)
+    if (w === h) return
+    this.rotated = !this.rotated
+    const current = this.run.layout[item.id]
+    if (!current || this.drag?.moved) return
+    const at = { ...current, rotated: this.rotated }
+    if (fits(this.run, item, at)) this.placeItem(item, at)
+    else this.notify('转向后请另选空格')
+  }
+
+  placeItem(item: Item, at: Placement) {
+    if (!this.run.layout[item.id]) return this.take(item, this.site, at)
+    this.commitPocket({ type: 'moveItem', id: item.id, at })
+  }
+
+  private commitPocket(command: PocketCommand) {
+    const run = this.run
+    const events: Events = { sounds: [] }
+    if (__DEBUG__) console.info('口袋', run.version, run.id, run.seed, run.frame, command)
+    editPocket(run, command, events)
+    if (events.notice) this.notify(events.notice)
+    if (!events.save) return false
+    this.save()
+    return true
   }
 
   interact(fast = false) {
@@ -234,48 +300,54 @@ export class Session {
     if (this.run?.action?.type === 'extract') delete this.run.action
   }
 
-  take(item: Item, site?: string) {
-    const previous = slots(this.run.pocket)
-    const after = previous + items[item.kind].slots
-    if (after > this.run.capacity) {
-      if (this.run.action?.type === 'search') return this.notify('口袋装不下，翻完可以交换')
+  take(item: Item, site?: string, position?: Placement) {
+    const run = this.run
+    const at = position ?? firstFit(run, item, this.picked === item.id && this.rotated)
+    if (!at) {
       if (this.panel !== 'bag') this.toggleBag()
-      this.incoming = item.id
-      this.exchange = []
-      return
+      this.selectItem(item)
+      return this.notify('空位不够，挪动或换出物品吧')
     }
+    if (!insideBag(run.bag, item.kind, at)) return this.notify('物品要完整放在口袋内')
+    const outgoing = overlaps(run, item, at)
+    const exchange = outgoing.length ? outgoing.map(i => i.id) : undefined
     const confirm = () => {
-      this.commands.push({ type: 'take', site, id: item.id })
+      if (this.commitPocket({ type: 'take', site, id: item.id, at, exchange })) this.selectItem()
     }
-    if (previous < rules.heavyFromSlots && after >= rules.heavyFromSlots) {
-      this.ask('拿了就钻不过厨房窄缝，确定装进口袋？', '仍然拿取', confirm)
-    } else confirm()
+    const before = slots(run.pocket)
+    const heavy = before < rules.heavyFromSlots && before + items[item.kind].slots - slots(outgoing) >= rules.heavyFromSlots
+    if (exchange) {
+      if (run.action?.type === 'search') return this.notify('先放在空格，搜完可以交换')
+      const label = outgoing.length === 1 ? items[outgoing[0].kind].name : `${outgoing.length} 件物品`
+      const hint = this.questNeeds(outgoing) ? '含心愿材料。' : ''
+      const warning = heavy ? '换后无法过窄缝。' : ''
+      this.ask(`${hint}${warning}用${label}换入${items[item.kind].name}？`, '确认交换', confirm)
+    } else if (heavy) this.ask('装入后会减速，无法通过厨房窄缝。', '仍然装入', confirm)
+    else confirm()
   }
 
-  private protect(removing: Item[], callback: () => void) {
+  private questNeeds(removing: Item[]) {
     const before = missing(this.profile, this.run.pocket)
     const after = missing(
       this.profile,
       this.run.pocket.filter(i => !removing.includes(i))
     )
-    if (removing.some(i => has(after, i.kind) > has(before, i.kind))) {
-      this.ask('栗子的委托还需要这件材料，确定取出？', '确认取出', callback)
-    } else callback()
-  }
-
-  swap(item: Item, removing: Item[]) {
-    this.protect(removing, () => {
-      this.commands.push({ type: 'take', site: this.site, id: item.id, exchange: this.exchange })
-      this.incoming = undefined
-      this.exchange = []
-    })
+    return removing.some(i => has(after, i.kind) > has(before, i.kind))
   }
 
   use(type: 'eat' | 'marble' | 'drop', item: Item) {
-    this.protect([item], () => {
-      this.commands.push({ type, id: item.id })
-      this.closeBag()
-    })
+    const confirm = () => {
+      if (type === 'drop') {
+        if (!this.commitPocket({ type, id: item.id })) return
+        this.selectItem()
+        this.notify(`${items[item.kind].name}已放在脚边`)
+      } else {
+        this.commands.push({ type, id: item.id })
+        this.closeBag()
+      }
+    }
+    if (this.questNeeds([item])) this.ask('栗子的委托还需要这件材料，确定取出？', '确认取出', confirm)
+    else confirm()
   }
 
   step() {
@@ -287,7 +359,6 @@ export class Session {
     const sprint = this.sprint || !!down('ShiftLeft', 'ShiftRight')
     const command = this.commands.shift()
     const run = this.run
-    const searching = run.action?.type === 'search'
     if (__DEBUG__ && command) console.info('动作', run.version, run.id, run.seed, run.frame + 1, command)
     const events = tick(run, { x, y, sprint, command })
     if (events.outcome) {
@@ -305,9 +376,8 @@ export class Session {
       if (run.owner.mode === 'chase') this.mapOpen = false
     } else if (events.open) {
       this.toggleBag(events.open)
-      const loot = run.containers[events.open].loot
-      if (searching && loot.length) this.lastFind = { id: loot[loot.length - 1].id, time: this.time }
     }
+    if (events.revealed) this.lastFind = { id: events.revealed, time: this.time }
     if (events.notice) this.notify(events.notice)
     if (events.save) this.save()
     this.ripples = this.ripples.filter(r => this.time - r.start < 0.8)

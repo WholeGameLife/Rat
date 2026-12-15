@@ -12,10 +12,13 @@ export type Site = (typeof map.sites)[number]
 export type Exit = (typeof map.exits)[number]
 export type Point = readonly number[]
 export type Vec = [number, number]
-export type Start = 'normal' | 'entry' | 'searchCheckpoint' | 'checkpoint'
+export const scenarios = ['entry', 'searchCheckpoint', 'checkpoint', 'treasure', 'sofa'] as const
+export type Start = 'normal' | (typeof scenarios)[number]
 export const poolOf = (site: Site) => config.pools[site.pool as keyof typeof config.pools]
 export const itemIds = Object.keys(items) as ItemId[]
+export const rarity = (kind: ItemId) => rules.rarityPriceFloors.filter(floor => items[kind].price >= floor).length - 1
 export const kinds = (counts: Counts) => Object.keys(counts) as ItemId[]
+// Legacy balance tables use slots for weight. Physical occupancy is measured by usedCells in pocket.ts.
 export const slots = (list: Item[]) => list.reduce((n, item) => n + items[item.kind].slots, 0)
 export const price = (list: Item[]) => list.reduce((n, item) => n + items[item.kind].price, 0)
 export const has = (counts: Counts, kind: ItemId) => counts[kind] ?? 0

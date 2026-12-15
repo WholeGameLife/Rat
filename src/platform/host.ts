@@ -38,7 +38,7 @@ export function offscreenCanvas(width: number, height: number) {
 export interface Controls {
   down(id: number, x: number, y: number): void
   move(id: number, x: number, y: number): void
-  up(id: number, cancel: boolean): void
+  up(id: number, cancel: boolean, x: number, y: number): void
   key(code: string, pressed: boolean): void
   hide(): void
   show(): void
@@ -90,8 +90,8 @@ export function createHost() {
         c.down(e.pointerId, e.clientX, e.clientY)
       })
       canvas.addEventListener('pointermove', e => c.move(e.pointerId, e.clientX, e.clientY))
-      canvas.addEventListener('pointerup', e => c.up(e.pointerId, false))
-      canvas.addEventListener('pointercancel', e => c.up(e.pointerId, true))
+      canvas.addEventListener('pointerup', e => c.up(e.pointerId, false, e.clientX, e.clientY))
+      canvas.addEventListener('pointercancel', e => c.up(e.pointerId, true, e.clientX, e.clientY))
       canvas.addEventListener('contextmenu', e => e.preventDefault())
       window.addEventListener('keydown', e => {
         if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
@@ -106,8 +106,8 @@ export function createHost() {
     } else {
       wx.onTouchStart(e => e.changedTouches.forEach(t => c.down(t.identifier, t.clientX, t.clientY)))
       wx.onTouchMove(e => e.changedTouches.forEach(t => c.move(t.identifier, t.clientX, t.clientY)))
-      wx.onTouchEnd(e => e.changedTouches.forEach(t => c.up(t.identifier, false)))
-      wx.onTouchCancel(e => e.changedTouches.forEach(t => c.up(t.identifier, true)))
+      wx.onTouchEnd(e => e.changedTouches.forEach(t => c.up(t.identifier, false, t.clientX, t.clientY)))
+      wx.onTouchCancel(e => e.changedTouches.forEach(t => c.up(t.identifier, true, t.clientX, t.clientY)))
       wx.onHide(c.hide)
       wx.onShow(c.show)
       wx.onWindowResize?.(c.resize)

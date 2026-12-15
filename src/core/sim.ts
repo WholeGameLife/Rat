@@ -8,6 +8,7 @@ import {
   owner,
   poolOf,
   quests,
+  rarity,
   rules,
   slots,
   unit,
@@ -17,9 +18,11 @@ import {
   type Vec,
 } from './config'
 import { axis, center, distance, mouseTerrain, move, passages, same, shelter, steps, within } from './grid'
-import type { Action, Command, Container, Events, Input, Outcome, Run, Target } from './model'
+import { lootGrid } from './lootGrid'
+import type { Action, Command, Container, Events, Input, Outcome, PocketCommand, Run, Target } from './model'
 import { alertness, updateOwner } from './owner'
 import { explore } from './perception'
+import { firstFit, fits } from './pocket'
 import { jobs } from './profile'
 
 export const remaining = (run: Run) => Math.max(0, rules.limitSec - Math.floor(run.frame / hz))
@@ -27,12 +30,12 @@ export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromS
 export const walkSpeed = (run: Run) => mouse.speed.walk * weightFactor(run)
 export const travelTime = (run: Run, exit: Exit) =>
   Math.ceil(steps(run.pos, exit.at, run.explored, mouseTerrain(run)) / walkSpeed(run) + exit.holdSec)
-export const overload = (run: Run, exit: Exit) => Math.max(0, slots(run.pocket) - (exit.maxSlots ?? run.capacity))
+export const overload = (run: Run, exit: Exit) => exit.maxSlots == null ? 0 : Math.max(0, slots(run.pocket) - exit.maxSlots)
 
 export function blockedExit(run: Run, exit: Exit) {
   if (!within(run.pos, exit.at)) return '再靠近一点'
   const over = overload(run, exit)
-  if (over) return `多了 ${over} 格，吃一口还是放下点东西？`
+  if (over) return `超重 ${over}，吃一口还是放下点东西？`
   if (!rules.exitAllowedOwnerStates.includes(run.owner.mode)) return '他还在找你'
   if (run.owner.sees || run.owner.exposure > rules.gateOnExposure) return '先躲开他的视线'
   return ''
@@ -78,15 +81,26 @@ export function foundLoot(container: Container) {
   return container.loot.slice(0, container.loot.length - (scan.order.length - scan.done))
 }
 
-export function searchCost(site: Site, fast: boolean, scan?: Container['search']) {
-  const pool = poolOf(site)
-  const duration = frames(pool.seconds * (fast ? rules.searchFastTimeFactor : 1))
-  const elapsed = scan ? Math.ceil((duration * scan.done) / scan.order.length) : 0
-  return {
-    duration,
-    elapsed,
-    noise: pool.noise + (fast ? rules.searchFastExtraNoise : 0),
-  }
+export function searchNoise(site: Site, fast: boolean) {
+  return poolOf(site).noise + (fast ? rules.searchFastExtraNoise : 0)
+}
+
+function searchPlan(box: Container, fast: boolean) {
+  // Keep the original positions and rarity of items removed before a pause or mode switch.
+  box.grid ??= lootGrid(box.loot)
+  const scan = box.search ??= { order: box.loot.map(item => item.id), done: 0 }
+  // Older saves have only the order and done count. Missing items are already complete.
+  scan.tiers ??= scan.order.map(id => {
+    const item = box.loot.find(i => i.id === id)
+    return item ? rarity(item.kind) : 0
+  })
+  const speed = fast ? rules.searchFastTimeFactor : 1
+  let duration = 0
+  const revealAt = scan.tiers.map(tier => {
+    duration += frames(rules.searchSecondsByRarity[tier] * speed)
+    return duration
+  })
+  return { duration, elapsed: revealAt[scan.done - 1] ?? 0, revealAt }
 }
 
 function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events) {
@@ -103,27 +117,59 @@ function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events)
   if (!item) return
   const outgoing = run.pocket.filter(i => cmd.exchange?.includes(i.id))
   if (outgoing.length !== (cmd.exchange?.length ?? 0)) return
-  const next = [...run.pocket.filter(i => !outgoing.includes(i)), item]
-  if (slots(next) > run.capacity) {
-    events.notice = '口袋装不下，先腾出几格吧'
+  const remaining = run.pocket.filter(i => !outgoing.includes(i))
+  const pocket = { bag: run.bag, pocket: remaining, layout: run.layout }
+  const at = cmd.at ?? firstFit(pocket, item)
+  if (!at || !fits(pocket, item, at)) {
+    events.notice = '这里放不下，试试旋转或挪动其他物品'
     return
   }
   if (container) {
     container.loot.splice(container.loot.indexOf(item), 1, ...outgoing)
+    if (outgoing.length) delete container.grid
+    else if (container.grid) delete container.grid.cells[item.id]
   } else {
     run.ground = run.ground.filter(g => g.item.id !== cmd.id)
     for (const item of outgoing) run.ground.push({ pos: [...run.pos], item })
   }
-  run.pocket = next
+  for (const old of outgoing) delete run.layout[old.id]
+  run.layout[item.id] = { ...at }
+  run.pocket = [...remaining, item]
+  events.save = true
+}
+
+// Inventory edits have no duration. Apply them on release, before a close/pause can cancel the search.
+export function editPocket(run: Run, cmd: PocketCommand, events: Events) {
+  if (run.owner.mode === 'chase') return
+  if (run.action && run.action.type !== 'search') return
+  if (cmd.type === 'take') {
+    if (run.action && run.action.id !== cmd.site) return
+    return take(run, cmd, events)
+  }
+  const index = run.pocket.findIndex(i => i.id === cmd.id)
+  if (index < 0) return
+  const item = run.pocket[index]
+  if (cmd.type === 'drop') {
+    run.pocket.splice(index, 1)
+    delete run.layout[item.id]
+    run.ground.push({ item, pos: [...run.pos] })
+  } else {
+    if (!fits(run, item, cmd.at)) {
+      events.notice = '这里放不下，试试旋转或挪个位置'
+      return
+    }
+    run.layout[item.id] = { ...cmd.at }
+  }
   events.save = true
 }
 
 function begin(run: Run, cmd: Command, events: Events) {
   if (cmd.type === 'cancel') {
+    if (run.action?.type === 'search') events.close = true
     delete run.action
     return
   }
-  if (run.action?.type === 'search' && cmd.type === 'take' && run.action.id === cmd.site) return take(run, cmd, events)
+  if (cmd.type === 'take' || cmd.type === 'moveItem' || cmd.type === 'drop') return editPocket(run, cmd, events)
   if (run.action || (run.owner.mode === 'chase' && cmd.type !== 'burrow') || cmd.type === 'abandon') return
   const id = cmd.id
   const start = (type: Action['type'], duration: number) => {
@@ -156,12 +202,13 @@ function begin(run: Run, cmd: Command, events: Events) {
         events.open = id
         return
       }
-      const { duration, noise, elapsed } = searchCost(site, !!cmd.fast, box.search)
-      events.sounds.push({ type: 'search', id, pos: [...run.pos], radius: noise })
-      box.search ??= { order: box.loot.map(item => item.id), done: 0 }
+      const { duration, elapsed, revealAt } = searchPlan(box, !!cmd.fast)
+      events.sounds.push({ type: 'search', id, pos: [...run.pos], radius: searchNoise(site, !!cmd.fast) })
       const action = start('search', duration)
       action.elapsed = elapsed
+      action.revealAt = revealAt
       action.fast = cmd.fast
+      events.open = id
       const [x, y, r, b] = site.solid ?? [...site.at, ...site.at]
       const dx = Math.max(x, Math.min(r, run.pos[0])) - run.pos[0]
       const dy = Math.max(y, Math.min(b, run.pos[1])) - run.pos[1]
@@ -182,16 +229,10 @@ function begin(run: Run, cmd: Command, events: Events) {
       start('timer', frames(config.distractions.timer.windSec))
       return
     }
-    case 'take':
-      return take(run, cmd, events)
     default: {
       const item = run.pocket.find(i => i.id === id)
       if (!item) return
-      if (cmd.type === 'drop') {
-        run.pocket.splice(run.pocket.indexOf(item), 1)
-        run.ground.push({ item, pos: [...run.pos] })
-        events.save = true
-      } else if (cmd.type === 'eat' && items[item.kind].satiety) start('eat', frames(rules.eatSec))
+      if (cmd.type === 'eat' && items[item.kind].satiety) start('eat', frames(rules.eatSec))
       else if (cmd.type === 'marble' && item.kind === 'marble')
         start('marble', frames(config.distractions.marble.armSec))
     }
@@ -242,6 +283,7 @@ function complete(run: Run, action: Action, events: Events) {
     const i = run.pocket.findIndex(item => item.id === id)
     if (i < 0) return
     const [item] = run.pocket.splice(i, 1)
+    delete run.layout[id]
     if (type === 'eat') {
       run.satiety = Math.min(mouse.satiety.max * unit, run.satiety + items[item.kind].satiety * unit)
       run.hungryTicks = 0
@@ -349,15 +391,15 @@ export function tick(run: Run, input: Input = {}): Events {
   )
   if (events.outcome === 'extracted') events.exit = action?.id
   if (!events.outcome && action) {
-    if (finished) complete(run, action, events)
-    else if (action.type === 'search') {
+    if (action.type === 'search') {
       const scan = run.containers[action.id].search!
-      const found = Math.floor((action.elapsed * scan.order.length) / action.duration)
-      if (scan.done < found) {
-        scan.done = found
+      if (action.elapsed === action.revealAt![scan.done]) {
+        events.revealed = scan.order[scan.done]
+        scan.done++
         events.save = true
       }
     }
+    if (finished) complete(run, action, events)
   }
   if (run.frame % frames(rules.checkpointSec) === 0) events.save = true
   return events

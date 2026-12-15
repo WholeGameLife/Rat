@@ -1,4 +1,6 @@
 import type { Counts, Item, Point, Start, Vec } from './config'
+import type { LootGrid } from './lootGrid'
+import type { BagId, Placement } from './pocket'
 
 export type Gait = 'idle' | 'sneak' | 'walk' | 'sprint'
 export type OwnerMode = 'patrol' | 'investigate' | 'chase' | 'trace'
@@ -23,10 +25,15 @@ export interface Owner {
   contact: number
 }
 
+export type PocketCommand =
+  | { type: 'take'; id: string; site?: string; at?: Placement; exchange?: string[] }
+  | { type: 'moveItem'; id: string; at: Placement }
+  | { type: 'drop'; id: string }
+
 export type Command =
-  | { type: 'extract' | 'timer' | 'eat' | 'marble' | 'drop' | 'gnaw' | 'burrow'; id: string }
+  | PocketCommand
+  | { type: 'extract' | 'timer' | 'eat' | 'marble' | 'gnaw' | 'burrow'; id: string }
   | { type: 'search'; id: string; fast?: boolean }
-  | { type: 'take'; id: string; site?: string; exchange?: string[] }
   | { type: 'cancel' }
   | { type: 'abandon' }
 
@@ -36,9 +43,15 @@ export type Action = {
   duration: number
   elapsed: number
   fast?: boolean
+  revealAt?: number[]
 }
 export type Input = { x?: number; y?: number; sprint?: boolean; command?: Command }
-export type Container = { opened: boolean; loot: Item[]; search?: { order: string[]; done: number } }
+export type Container = {
+  opened: boolean
+  loot: Item[]
+  grid?: LootGrid
+  search?: { order: string[]; done: number; tiers?: number[] }
+}
 export type Ground = { pos: Vec; item: Item }
 export type Target = { type: 'extract' | 'timer' | 'pickup' | 'search'; id: string; pos: Point }
 export type Outcome = 'caught' | 'timeout' | 'extracted' | 'abandoned'
@@ -60,7 +73,8 @@ export interface Run {
   sinceSprint: number
   footstep: number
   hungryTicks: number
-  capacity: number
+  bag: BagId
+  layout: Record<string, Placement>
   regenDelay: number
   pocket: Item[]
   containers: Record<string, Container>
@@ -94,6 +108,8 @@ export interface Profile {
   collection: Counts
   quest: number
   upgrades: string[]
+  bag: BagId
+  ownedBags: BagId[]
   best?: Receipt
   run?: Run
   receipt?: Receipt
@@ -104,6 +120,7 @@ export interface Events {
   save?: boolean
   close?: boolean
   open?: string
+  revealed?: string
   notice?: string
   outcome?: Outcome
   exit?: string

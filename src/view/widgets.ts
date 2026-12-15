@@ -1,7 +1,7 @@
 import { box, dark, gradient, ink, paper, stroke, text, type Ctx } from './paint'
 
 export type Tone = 'gold' | 'green' | 'plain' | 'red' | 'off'
-type Handler = (id: number) => void
+type Handler = (id: number, x: number, y: number) => void
 const theme = {
   gold: ['#ffed8a', '#ffbd3b', '#dc681d', '#fff7b6', '#682b1c'],
   green: ['#92dfbd', '#47ae96', '#257070', '#cbf3c0', '#19393c'],
@@ -11,9 +11,11 @@ const theme = {
 }
 
 export class UI {
+  menuBottom = 0
   private zones: { x: number; y: number; w: number; h: number; press: Handler }[] = []
   private ox = 0
   private oy = 0
+  private zoom = 1
   constructor(readonly c: Ctx) {}
 
   offset(x: number, y: number) {
@@ -26,6 +28,16 @@ export class UI {
     this.zones = []
   }
 
+  scaled(factor: number, draw: () => void) {
+    if (factor === 1) return draw()
+    this.c.save()
+    this.c.scale(factor, factor)
+    this.zoom = factor
+    draw()
+    this.zoom = 1
+    this.c.restore()
+  }
+
   hit(x: number, y: number) {
     return this.zones
       .slice()
@@ -34,7 +46,8 @@ export class UI {
   }
 
   zone(x: number, y: number, w: number, h: number, press: Handler) {
-    this.zones.push({ x: x + this.ox, y: y + this.oy, w, h, press })
+    const z = this.zoom
+    this.zones.push({ x: x * z + this.ox, y: y * z + this.oy, w: w * z, h: h * z, press })
   }
 
   button(x: number, y: number, w: number, h: number, label: string, press: Handler, tone: Tone = 'gold', size = 19) {
@@ -58,12 +71,16 @@ export class UI {
     box(c, x, y + 7, w, h, 25, '#883e2c', dark, 5)
     box(c, x, y, w, h, 25, gradient(c, y, y + h, '#fff2cb', '#ffe0a3'), ink, 4)
     box(c, x + 8, y + 8, w - 16, h - 16, 19, '', '#d98a4e', 2)
+    const size = Math.max(196, heading.length * 27 + 64)
     if (heading) {
-      const size = Math.max(196, heading.length * 27 + 64)
       box(c, x + (w - size) / 2, y - 11, size, 53, 16, '#793634', ink, 3)
       box(c, x + (w - size) / 2 + 5, y - 6, size - 10, 43, 12, '', '#d48047', 1.8)
       text(c, heading, x + w / 2, y + 16, 25, paper)
     }
-    if (close) this.close(x + w - 14, y + 11, close)
+    if (close) {
+      const underMenu = this.menuBottom > y + this.oy - 10
+      const closeX = underMenu ? x + (w - size) / 2 - 34 : x + w - 14
+      this.close(closeX, y + 11, close)
+    }
   }
 }

@@ -20,14 +20,18 @@ import {
   type Item,
   type ItemId,
   type Start,
-  type Vec,
 } from './config'
-import { blocked, center, emptyExploration, roomAt, same } from './grid'
+import { center, emptyExploration, roomAt } from './grid'
+import { migrateHouse } from './legacyHouse'
 import type { Container, Outcome, Profile, Receipt, Run } from './model'
 import { explore, restoreTrail } from './perception'
+import { bags, restoreLayout, type BagId } from './pocket'
 
 export function fresh(): Profile {
-  return { schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, quest: 0, upgrades: [] }
+  return {
+    schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, quest: 0, upgrades: [],
+    bag: 'cloth', ownedBags: ['cloth'],
+  }
 }
 
 export function drawLoot(seed: number, id: number) {
@@ -80,7 +84,6 @@ function guarantee(profile: Profile, run: Run) {
 
 export function modifiers(profile: Profile) {
   const set = {
-    'run.pocketSlots': rules.pocketSlots,
     'mouse.satiety.start': mouse.satiety.start,
     'mouse.stamina.regenDelaySec': mouse.stamina.regenDelaySec,
   }
@@ -107,7 +110,8 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     gait: 'idle',
     stamina: mouse.stamina.max * unit,
     satiety: set['mouse.satiety.start'] * unit,
-    capacity: set['run.pocketSlots'],
+    bag: profile.bag,
+    layout: {},
     regenDelay: frames(set['mouse.stamina.regenDelaySec']),
     sinceSprint: 0,
     sprintLock: false,
@@ -138,6 +142,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
   if (carry) {
     profile.stash[carry] = has(profile.stash, carry) - 1
     run.pocket.push({ id: `${id}:carry`, kind: carry, carried: true })
+    restoreLayout(run)
   }
   guarantee(profile, run)
   explore(run)
@@ -146,41 +151,38 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
   return run
 }
 
-// v0.2 had fewer obstacles. Move any displaced actors/items to the nearest clear floor.
-function clearFloor(pos: Vec): Vec {
-  const [x, y] = pos
-  if (!blocked(Math.floor(x), Math.floor(y)) && !blocked(Math.ceil(x), Math.ceil(y))) return pos
-  const [left, top, right, bottom] = map.bounds
-  let nearest = center(map.spawn)
-  let best = Infinity
-  for (let row = top + 1; row < bottom; row++) {
-    for (let col = left + 1; col < right; col++) {
-      const d = (row - y) ** 2 + (col - x) ** 2
-      if (d >= best || blocked(col, row)) continue
-      best = d
-      nearest = [col, row]
-    }
-  }
-  return nearest
-}
-
 export function restoreRun(run: Run) {
   delete run.action
-  if (run.version === '0.2') {
+  if (run.version !== config.designVersion && (run.version === '0.2' || run.version === '0.3')) {
     const draws = drawLoot(run.seed, run.id)
     for (const site of map.sites) run.containers[site.id] ??= draws.containers[site.id]
-    run.random = draws.random
+    if (run.version === '0.2') run.random = draws.random
+    run.breaches ??= []
+    run.ground ??= []
+    run.pending ??= []
+    run.route ??= ['A']
+    migrateHouse(run)
     run.version = config.designVersion
-    run.breaches = []
-    run.pos = clearFloor(run.pos)
-    for (const obj of [...run.ground, ...run.pending]) obj.pos = clearFloor(obj.pos)
-    const o = run.owner
-    o.pos = clearFloor(o.pos)
-    o.target = clearFloor(o.target)
-    o.path = same(o.pos, center(o.pos)) ? [] : [center(o.pos)]
-    if (run.explored) explore(run)
   }
   if (!run.explored) restoreTrail(run)
+  restoreLayout(run)
+}
+
+export function restoreProfile(profile: Profile) {
+  const patched = profile.upgrades.includes('U1')
+  const owned = new Set<BagId>(['cloth'])
+  if (patched) owned.add('patch')
+  if (Array.isArray(profile.ownedBags)) {
+    for (const id of profile.ownedBags) if (bags.some(b => b.id === id)) owned.add(id)
+  }
+  profile.ownedBags = [...owned]
+  if (!owned.has(profile.bag)) profile.bag = patched ? 'patch' : 'cloth'
+  if (profile.run) {
+    const current = profile.run.bag
+    // The temporary travel bag lent to an oversized legacy pocket survives a second load.
+    if (!owned.has(current) && current !== 'travel') profile.run.bag = profile.bag
+    restoreRun(profile.run)
+  }
 }
 
 export function jobs(run: Run) {
@@ -200,9 +202,14 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
   run.start = start
   run.pos = center(input.at)
   run.frame = frames(input.elapsedSec)
-  run.timers = [...config.slice.timers]
+  if (start === 'sofa') {
+    restoreTrail(run)
+    return profile
+  }
+  run.timers = start === 'treasure' ? [] : [...config.slice.timers]
   run.containers = {}
-  for (const [site, kinds] of Object.entries(config.slice.fixedLoot)) {
+  const fixedLoot = 'fixedLoot' in input ? input.fixedLoot : config.slice.fixedLoot
+  for (const [site, kinds] of Object.entries(fixedLoot)) {
     const opened = 'spentSites' in input && input.spentSites.includes(site)
     const loot = kinds.map((kind, i) => ({ id: `${run.id}:${site}:${i}`, kind: kind as ItemId }))
     run.containers[site] = { opened, loot: opened ? [] : loot }
@@ -211,6 +218,7 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
       run.route.push(site)
     }
   }
+  restoreLayout(run)
   if ('ownerAt' in input) {
     run.stamina = input.stamina * unit
     run.satiety = input.satiety * unit
@@ -219,8 +227,8 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
     run.owner.facing = center(input.ownerFacing)
     run.owner.waypoint = input.nextPatrolIndex
     run.owner.target = center(owner.patrol[input.nextPatrolIndex])
-    restoreTrail(run)
   }
+  if (start !== 'entry') restoreTrail(run)
   return profile
 }
 
@@ -274,6 +282,21 @@ export function buy(profile: Profile, id: string) {
   if (!upgrade || profile.upgrades.includes(id)) return false
   if (!spend(profile, upgrade.cost.items, upgrade.cost.coins)) return false
   profile.upgrades.push(id)
+  if (id === 'U1') {
+    profile.ownedBags.push('patch')
+    if (profile.bag === 'cloth') profile.bag = 'patch'
+  }
+  return true
+}
+
+export function equipBag(profile: Profile, id: BagId) {
+  const bag = bags.find(b => b.id === id)
+  if (profile.run || !bag) return false
+  if (!profile.ownedBags.includes(id)) {
+    if (id === 'patch' || !spend(profile, {}, bag.price)) return false
+    profile.ownedBags.push(id)
+  }
+  profile.bag = id
   return true
 }
 
