@@ -1,0 +1,1324 @@
+{
+  "schemaVersion": 1,
+  "designVersion": "0.2",
+  "title": "鼠鼠满兜",
+  "units": {
+    "distance": "步",
+    "time": "秒",
+    "speed": "步/秒",
+    "price": "米币",
+    "coordinates": "左上为原点，向右为 x 正向，向下为 y 正向。格心为整数，矩形两端均包含。"
+  },
+  "run": {
+    "limitSec": 240,
+    "warnRemainingSec": [
+      60,
+      30,
+      10
+    ],
+    "tickHz": 30,
+    "maxCatchUpSteps": 3,
+    "checkpointSec": 10,
+    "interactRange": 1.5,
+    "searchFastTimeFactor": 0.6,
+    "searchFastExtraNoise": 6,
+    "eatSec": 1,
+    "startingCarryLimit": 1,
+    "startingCarryTypes": [
+      "food"
+    ],
+    "pocketSlots": 6,
+    "heavyFromSlots": 5,
+    "heavySpeedFactor": 0.9,
+    "extractRequiresHidden": true,
+    "allowEmptyExtract": true,
+    "startingCarryIds": [
+      "marble"
+    ],
+    "searchNoiseAt": "start",
+    "groundDrop": true,
+    "moveAxes": 4,
+    "viewSteps": [
+      32,
+      18
+    ],
+    "seedAlgorithm": "xorshift32",
+    "gateOnExposure": 0,
+    "interactionInterruptOn": [
+      "move",
+      "chase",
+      "inputCancel",
+      "pause"
+    ],
+    "stashLimit": null,
+    "protectedQuestItems": true,
+    "questGuarantee": "先把带入物移出仓库，再用仓库余量加带入数计算缺口。按 siteOrder 顺序，以 fixedFirst 数组下标对应抽位，仅覆盖尚有缺口的物品，每次扣减一件缺口。",
+    "tutorialCueAt": "L1",
+    "seedFallback": 37,
+    "groundPickupSec": 0,
+    "allowUseFromOpenContainer": false,
+    "questAutoAdvance": false,
+    "rarityPriceFloors": [
+      0,
+      10,
+      20,
+      30
+    ],
+    "collectionMode": "firstExtract",
+    "hungerFirstNoise": "atZero",
+    "ownerAwarenessCueSteps": 12,
+    "interactNeedsLineOfSight": true,
+    "exitAllowedOwnerStates": [
+      "patrol",
+      "investigate"
+    ],
+    "sneakThreshold": [
+      0.15,
+      0.45
+    ],
+    "pathTieBreak": [
+      "up",
+      "right",
+      "down",
+      "left"
+    ],
+    "startingCarryRule": "允许带入的种类和物品编号取并集，上限按件数计算。",
+    "distanceMetric": "euclidean",
+    "moveTieOnFirstInput": "horizontal",
+    "searchResultOrder": "drawIndex",
+    "terminalPriority": [
+      "caught",
+      "timeout",
+      "extracted"
+    ],
+    "interactionPriority": [
+      "extract",
+      "pickup",
+      "timer",
+      "search"
+    ],
+    "extractHoldResetOnInterrupt": true,
+    "persistentCollection": true,
+    "keepUpgradesOnFailure": true,
+    "routeHints": [
+      {
+        "questId": "Q3",
+        "afterOpen": "R2",
+        "ifSiteContains": {
+          "site": "K3",
+          "item": "cheese"
+        },
+        "oncePerRun": true,
+        "hint": "厨房飘来一股奶酪香。"
+      }
+    ],
+    "lowFoodFlashAt": 20,
+    "ownerCueMetric": "walkableGrid4",
+    "chaseCancelsPanel": true,
+    "questProtectBulkSale": true,
+    "numericUnitsPerPoint": 300,
+    "tickRounding": "ceil",
+    "tutorial": {
+      "firstQuestId": "Q1",
+      "firstSearchSite": "L1",
+      "hintBeforeBlockedPickup": true
+    },
+    "recordMode": "highestExtractedSiteLootValue",
+    "recordExcludeCarriedIn": true
+  },
+  "mouse": {
+    "speed": {
+      "sneak": 1.1,
+      "walk": 2,
+      "sprint": 3.6
+    },
+    "noise": {
+      "sneak": 0,
+      "walk": 2,
+      "sprint": 6,
+      "repeatSec": 1
+    },
+    "stamina": {
+      "max": 100,
+      "sprintCostPerSec": 25,
+      "minToStartSprint": 25,
+      "regenDelaySec": 1.5,
+      "regenPerSec": 16,
+      "lowRegenPerSec": 8,
+      "emptyRegenPerSec": 4
+    },
+    "satiety": {
+      "max": 100,
+      "start": 80,
+      "costPerSec": 0.4,
+      "lowBelow": 20,
+      "emptyNoiseRadius": 8,
+      "emptyNoisePeriodSec": 8
+    }
+  },
+  "owner": {
+    "patrolSpeed": 1.5,
+    "investigateSpeed": 2.1,
+    "chaseSpeed": 2.8,
+    "patrolPauseSec": 2,
+    "visionRange": 10,
+    "visionAngleDeg": 100,
+    "nearRange360": 1,
+    "exposureMax": 100,
+    "exposurePerSec": {
+      "sneak": 60,
+      "walk": 100,
+      "idle": 100,
+      "sprint": 160
+    },
+    "decayPerSec": 150,
+    "contactRange": 1,
+    "contactSec": 0.5,
+    "investigatePauseSec": 4,
+    "lostPauseSec": 3,
+    "patrol": [
+      [
+        58,
+        10
+      ],
+      [
+        43,
+        12
+      ],
+      [
+        29,
+        12
+      ],
+      [
+        16,
+        20
+      ],
+      [
+        16,
+        34
+      ],
+      [
+        21,
+        42
+      ],
+      [
+        43,
+        42
+      ],
+      [
+        54,
+        39
+      ],
+      [
+        54,
+        24
+      ],
+      [
+        60,
+        13
+      ]
+    ],
+    "startPatrolIndex": 0,
+    "hearingMetric": "walkableGrid4",
+    "noiseTieBreak": [
+      "timer",
+      "marble",
+      "search",
+      "hunger",
+      "footsteps"
+    ],
+    "facingOnStart": [
+      -1,
+      0
+    ],
+    "stateKeys": [
+      "patrol",
+      "investigate",
+      "chase",
+      "trace"
+    ],
+    "returnToPatrol": "resumeInterruptedWaypoint",
+    "sameNoiseTypeOrder": [
+      "closerByPath",
+      "sourceIdAscending"
+    ],
+    "investigateTurnsDeg": [
+      -90,
+      90,
+      0
+    ],
+    "investigateTurnSec": [
+      1,
+      2,
+      3
+    ],
+    "traceTurnsDeg": [
+      -90,
+      90
+    ],
+    "traceTurnSec": [
+      1,
+      2
+    ],
+    "turnReference": "arrivalFacing",
+    "lineOfSight": "supercover",
+    "contactResetOnLostSight": true
+  },
+  "distractions": {
+    "timer": {
+      "windSec": 0.6,
+      "delaySec": 3,
+      "noise": 20,
+      "usesPerSite": 1
+    },
+    "marble": {
+      "armSec": 0.4,
+      "delaySec": 2,
+      "noise": 14,
+      "consumes": "marble"
+    }
+  },
+  "map": {
+    "id": "home01",
+    "name": "晚饭后的家",
+    "bounds": [
+      0,
+      0,
+      72,
+      56
+    ],
+    "walls": [
+      [
+        36,
+        1,
+        36,
+        9
+      ],
+      [
+        36,
+        15,
+        36,
+        39
+      ],
+      [
+        36,
+        45,
+        36,
+        55
+      ],
+      [
+        1,
+        28,
+        13,
+        28
+      ],
+      [
+        19,
+        28,
+        51,
+        28
+      ],
+      [
+        57,
+        28,
+        71,
+        28
+      ]
+    ],
+    "rooms": {
+      "L": {
+        "name": "客厅",
+        "rect": [
+          1,
+          1,
+          35,
+          27
+        ]
+      },
+      "D": {
+        "name": "餐厅",
+        "rect": [
+          37,
+          1,
+          71,
+          27
+        ]
+      },
+      "R": {
+        "name": "儿童房",
+        "rect": [
+          1,
+          29,
+          35,
+          55
+        ]
+      },
+      "K": {
+        "name": "厨房",
+        "rect": [
+          37,
+          29,
+          71,
+          55
+        ]
+      }
+    },
+    "spawn": [
+      4,
+      6
+    ],
+    "exits": [
+      {
+        "id": "A",
+        "name": "沙发旁的墙洞",
+        "at": [
+          4,
+          6
+        ],
+        "maxSlots": null,
+        "holdSec": 2
+      },
+      {
+        "id": "B",
+        "name": "橱柜后的窄缝",
+        "at": [
+          68,
+          50
+        ],
+        "maxSlots": 4,
+        "holdSec": 3
+      }
+    ],
+    "timers": [
+      {
+        "id": "T1",
+        "name": "餐厅闹钟",
+        "at": [
+          46,
+          11
+        ]
+      },
+      {
+        "id": "T2",
+        "name": "厨房蛋钟",
+        "at": [
+          55,
+          36
+        ]
+      }
+    ],
+    "sites": [
+      {
+        "id": "L1",
+        "name": "沙发坐垫",
+        "pool": "soft",
+        "at": [
+          9,
+          9
+        ],
+        "solid": [
+          8,
+          10,
+          19,
+          13
+        ]
+      },
+      {
+        "id": "L2",
+        "name": "踢脚线角落",
+        "pool": "corner",
+        "at": [
+          4,
+          23
+        ],
+        "solid": null
+      },
+      {
+        "id": "L3",
+        "name": "电视柜底抽屉",
+        "pool": "cabinet",
+        "at": [
+          26,
+          6
+        ],
+        "solid": [
+          25,
+          3,
+          32,
+          5
+        ]
+      },
+      {
+        "id": "L4",
+        "name": "茶几托盘",
+        "pool": "tray",
+        "at": [
+          24,
+          18
+        ],
+        "solid": [
+          21,
+          15,
+          26,
+          17
+        ]
+      },
+      {
+        "id": "D1",
+        "name": "餐桌脚边",
+        "pool": "tray",
+        "at": [
+          50,
+          13
+        ],
+        "solid": [
+          48,
+          14,
+          58,
+          18
+        ]
+      },
+      {
+        "id": "D2",
+        "name": "谷物袋",
+        "pool": "grain",
+        "at": [
+          65,
+          7
+        ],
+        "solid": [
+          64,
+          4,
+          69,
+          6
+        ]
+      },
+      {
+        "id": "D3",
+        "name": "礼物盒",
+        "pool": "toybox",
+        "at": [
+          41,
+          20
+        ],
+        "solid": [
+          40,
+          21,
+          45,
+          23
+        ]
+      },
+      {
+        "id": "D4",
+        "name": "餐巾篮",
+        "pool": "basket",
+        "at": [
+          62,
+          22
+        ],
+        "solid": [
+          63,
+          20,
+          66,
+          24
+        ]
+      },
+      {
+        "id": "R1",
+        "name": "玩具箱",
+        "pool": "toybox",
+        "at": [
+          8,
+          36
+        ],
+        "solid": [
+          5,
+          33,
+          11,
+          35
+        ]
+      },
+      {
+        "id": "R2",
+        "name": "手工柜",
+        "pool": "cabinet",
+        "at": [
+          24,
+          47
+        ],
+        "solid": [
+          24,
+          48,
+          32,
+          51
+        ]
+      },
+      {
+        "id": "R3",
+        "name": "枕头缝",
+        "pool": "soft",
+        "at": [
+          8,
+          44
+        ],
+        "solid": [
+          5,
+          45,
+          14,
+          51
+        ]
+      },
+      {
+        "id": "R4",
+        "name": "编织篮",
+        "pool": "basket",
+        "at": [
+          27,
+          34
+        ],
+        "solid": [
+          26,
+          31,
+          31,
+          33
+        ]
+      },
+      {
+        "id": "K1",
+        "name": "米桶",
+        "pool": "grain",
+        "at": [
+          42,
+          35
+        ],
+        "solid": [
+          40,
+          31,
+          47,
+          34
+        ]
+      },
+      {
+        "id": "K2",
+        "name": "冰箱门底",
+        "pool": "fresh",
+        "at": [
+          65,
+          34
+        ],
+        "solid": [
+          66,
+          31,
+          70,
+          38
+        ]
+      },
+      {
+        "id": "K3",
+        "name": "点心柜",
+        "pool": "fresh",
+        "at": [
+          61,
+          46
+        ],
+        "solid": [
+          58,
+          47,
+          64,
+          50
+        ]
+      },
+      {
+        "id": "K4",
+        "name": "水槽角落",
+        "pool": "corner",
+        "at": [
+          43,
+          51
+        ],
+        "solid": null
+      }
+    ],
+    "walkableRule": "bounds 为四面外墙。墙、家具 solid 阻挡移动与视线。以四邻格心移动，交互点及触发范围使用步。"
+  },
+  "items": {
+    "crumb": {
+      "name": "饼干屑",
+      "type": "food",
+      "slots": 1,
+      "price": 4,
+      "satiety": 12
+    },
+    "oat": {
+      "name": "燕麦粒",
+      "type": "food",
+      "slots": 1,
+      "price": 6,
+      "satiety": 16
+    },
+    "peanut": {
+      "name": "花生仁",
+      "type": "food",
+      "slots": 1,
+      "price": 9,
+      "satiety": 20
+    },
+    "toast": {
+      "name": "面包边",
+      "type": "food",
+      "slots": 2,
+      "price": 14,
+      "satiety": 38
+    },
+    "cheese": {
+      "name": "奶酪块",
+      "type": "food",
+      "slots": 1,
+      "price": 26,
+      "satiety": 32
+    },
+    "berry": {
+      "name": "莓果干",
+      "type": "food",
+      "slots": 1,
+      "price": 18,
+      "satiety": 26
+    },
+    "marble": {
+      "name": "玻璃珠",
+      "type": "toy",
+      "slots": 1,
+      "price": 10,
+      "satiety": 0
+    },
+    "block": {
+      "name": "彩色积木",
+      "type": "toy",
+      "slots": 2,
+      "price": 14,
+      "satiety": 0
+    },
+    "wheel": {
+      "name": "玩具轮",
+      "type": "toy",
+      "slots": 1,
+      "price": 15,
+      "satiety": 0
+    },
+    "duck": {
+      "name": "小黄鸭",
+      "type": "toy",
+      "slots": 2,
+      "price": 25,
+      "satiety": 0
+    },
+    "top": {
+      "name": "彩漆陀螺",
+      "type": "toy",
+      "slots": 2,
+      "price": 34,
+      "satiety": 0
+    },
+    "train": {
+      "name": "发条车头",
+      "type": "toy",
+      "slots": 2,
+      "price": 46,
+      "satiety": 0
+    },
+    "lint": {
+      "name": "棉絮",
+      "type": "misc",
+      "slots": 1,
+      "price": 5,
+      "satiety": 0
+    },
+    "cap": {
+      "name": "瓶盖",
+      "type": "misc",
+      "slots": 1,
+      "price": 6,
+      "satiety": 0
+    },
+    "thread": {
+      "name": "木线轴",
+      "type": "misc",
+      "slots": 2,
+      "price": 12,
+      "satiety": 0
+    },
+    "ribbon": {
+      "name": "缎带",
+      "type": "misc",
+      "slots": 1,
+      "price": 11,
+      "satiety": 0
+    },
+    "bell": {
+      "name": "铜铃壳",
+      "type": "misc",
+      "slots": 2,
+      "price": 24,
+      "satiety": 0
+    },
+    "stamp": {
+      "name": "星星邮票",
+      "type": "misc",
+      "slots": 1,
+      "price": 32,
+      "satiety": 0
+    }
+  },
+  "pools": {
+    "soft": {
+      "name": "软垫缝",
+      "seconds": 1.5,
+      "noise": 2,
+      "draws": 2,
+      "weights": {
+        "lint": 35,
+        "crumb": 30,
+        "cap": 15,
+        "marble": 10,
+        "ribbon": 8,
+        "stamp": 2
+      }
+    },
+    "corner": {
+      "name": "墙角",
+      "seconds": 1,
+      "noise": 1,
+      "draws": 1,
+      "weights": {
+        "crumb": 35,
+        "cap": 25,
+        "peanut": 15,
+        "lint": 15,
+        "marble": 8,
+        "stamp": 2
+      }
+    },
+    "cabinet": {
+      "name": "抽屉柜",
+      "seconds": 3,
+      "noise": 7,
+      "draws": 2,
+      "weights": {
+        "thread": 30,
+        "ribbon": 20,
+        "wheel": 15,
+        "marble": 15,
+        "bell": 12,
+        "stamp": 8
+      }
+    },
+    "tray": {
+      "name": "桌边",
+      "seconds": 2,
+      "noise": 4,
+      "draws": 2,
+      "weights": {
+        "crumb": 28,
+        "cap": 24,
+        "oat": 20,
+        "peanut": 14,
+        "toast": 10,
+        "berry": 4
+      }
+    },
+    "grain": {
+      "name": "粮袋米桶",
+      "seconds": 2.5,
+      "noise": 5,
+      "draws": 2,
+      "weights": {
+        "oat": 36,
+        "peanut": 24,
+        "toast": 16,
+        "crumb": 12,
+        "berry": 8,
+        "cheese": 4
+      }
+    },
+    "toybox": {
+      "name": "玩具盒",
+      "seconds": 3.5,
+      "noise": 8,
+      "draws": 2,
+      "weights": {
+        "marble": 28,
+        "block": 23,
+        "wheel": 20,
+        "duck": 15,
+        "top": 9,
+        "train": 5
+      }
+    },
+    "basket": {
+      "name": "布篮",
+      "seconds": 2,
+      "noise": 3,
+      "draws": 2,
+      "weights": {
+        "lint": 30,
+        "ribbon": 22,
+        "thread": 18,
+        "block": 16,
+        "duck": 10,
+        "top": 4
+      }
+    },
+    "fresh": {
+      "name": "冷柜点心",
+      "seconds": 4,
+      "noise": 10,
+      "draws": 3,
+      "weights": {
+        "toast": 24,
+        "peanut": 20,
+        "berry": 20,
+        "cheese": 18,
+        "cap": 10,
+        "bell": 8
+      }
+    }
+  },
+  "quests": [
+    {
+      "id": "Q1",
+      "name": "给栗子铺床",
+      "need": {
+        "lint": 1,
+        "crumb": 1
+      },
+      "coins": 15,
+      "prop": "火柴盒小床",
+      "fixedFirst": {
+        "L1": [
+          "lint",
+          "crumb"
+        ]
+      },
+      "siteOrder": [
+        "L1"
+      ]
+    },
+    {
+      "id": "Q2",
+      "name": "两份早饭",
+      "need": {
+        "oat": 2,
+        "cap": 1
+      },
+      "coins": 25,
+      "prop": "瓶盖早餐桌",
+      "fixedFirst": {
+        "D1": [
+          "cap"
+        ],
+        "D2": [
+          "oat"
+        ],
+        "K1": [
+          "oat"
+        ]
+      },
+      "siteOrder": [
+        "D1",
+        "D2",
+        "K1"
+      ]
+    },
+    {
+      "id": "Q3",
+      "name": "开往枕头山",
+      "need": {
+        "train": 1,
+        "thread": 1
+      },
+      "coins": 70,
+      "prop": "床头小火车",
+      "fixedFirst": {
+        "R1": [
+          "train"
+        ],
+        "R2": [
+          "thread"
+        ]
+      },
+      "siteOrder": [
+        "R1",
+        "R2"
+      ]
+    }
+  ],
+  "upgrades": [
+    {
+      "id": "U1",
+      "name": "拼布口袋",
+      "cost": {
+        "coins": 30,
+        "items": {
+          "lint": 2
+        }
+      },
+      "set": {
+        "run.pocketSlots": 7
+      }
+    },
+    {
+      "id": "U2",
+      "name": "早餐罐",
+      "cost": {
+        "coins": 45,
+        "items": {
+          "oat": 2
+        }
+      },
+      "set": {
+        "mouse.satiety.start": 95
+      }
+    },
+    {
+      "id": "U3",
+      "name": "软底鞋",
+      "cost": {
+        "coins": 60,
+        "items": {
+          "ribbon": 2
+        }
+      },
+      "set": {
+        "mouse.stamina.regenDelaySec": 1
+      }
+    }
+  ],
+  "slice": {
+    "name": "五格回家",
+    "sites": [
+      "R1",
+      "R2",
+      "K3"
+    ],
+    "fixedLoot": {
+      "R1": [
+        "train"
+      ],
+      "R2": [
+        "thread"
+      ],
+      "K3": [
+        "cheese"
+      ]
+    },
+    "timers": [
+      "T2"
+    ],
+    "profileWrites": false,
+    "checkpoint": {
+      "at": [
+        68,
+        50
+      ],
+      "elapsedSec": 165,
+      "slots": [
+        "train",
+        "thread",
+        "cheese"
+      ],
+      "stamina": 100,
+      "satiety": 14,
+      "ownerAt": [
+        54,
+        39
+      ],
+      "ownerFacing": [
+        0,
+        -1
+      ],
+      "ownerState": "patrol",
+      "nextPatrolIndex": 8,
+      "spentSites": [
+        "R1",
+        "R2",
+        "K3"
+      ],
+      "sinceLastSprintSec": 10,
+      "exposure": 0,
+      "remainingSec": 75,
+      "activeQuestId": "Q3",
+      "usedTimers": [],
+      "seed": 37,
+      "warehouse": {},
+      "contactSec": 0,
+      "pendingSounds": [],
+      "ownerPauseSec": 0,
+      "activeAction": null,
+      "upgrades": [],
+      "coins": 0,
+      "completedQuests": [
+        "Q1",
+        "Q2"
+      ]
+    },
+    "settings": {
+      "upgrades": [],
+      "fixedLootReplacesAllDraws": true,
+      "applyQuestGuarantees": false,
+      "profileStore": "temporary",
+      "resetOnRestart": true
+    },
+    "searchCheckpoint": {
+      "at": [
+        61,
+        46
+      ],
+      "elapsedSec": 120,
+      "slots": [
+        "train",
+        "thread"
+      ],
+      "stamina": 100,
+      "satiety": 32,
+      "ownerAt": [
+        54,
+        39
+      ],
+      "ownerFacing": [
+        0,
+        -1
+      ],
+      "ownerState": "patrol",
+      "nextPatrolIndex": 8,
+      "spentSites": [
+        "R1",
+        "R2"
+      ],
+      "sinceLastSprintSec": 10,
+      "exposure": 0,
+      "remainingSec": 120,
+      "activeQuestId": "Q3",
+      "usedTimers": [],
+      "seed": 37,
+      "warehouse": {},
+      "contactSec": 0,
+      "pendingSounds": [],
+      "ownerPauseSec": 0,
+      "activeAction": null,
+      "upgrades": [],
+      "coins": 0,
+      "completedQuests": [
+        "Q1",
+        "Q2"
+      ]
+    },
+    "entry": {
+      "at": [
+        4,
+        6
+      ],
+      "activeQuestId": "Q3",
+      "completedQuests": [
+        "Q1",
+        "Q2"
+      ],
+      "seed": 37,
+      "warehouse": {},
+      "coins": 0,
+      "elapsedSec": 0,
+      "slots": []
+    }
+  },
+  "referenceCases": {
+    "paths": [
+      {
+        "via": [
+          "A",
+          "L1",
+          "A"
+        ],
+        "steps": 16
+      },
+      {
+        "via": [
+          "A",
+          "D1",
+          "D2",
+          "K1",
+          "B"
+        ],
+        "steps": 166
+      },
+      {
+        "via": [
+          "A",
+          "R1",
+          "R2",
+          "K3",
+          "B"
+        ],
+        "steps": 126
+      },
+      {
+        "via": [
+          "B",
+          "A"
+        ],
+        "steps": 108
+      },
+      {
+        "via": [
+          "R2",
+          "A"
+        ],
+        "steps": 61
+      },
+      {
+        "via": [
+          "K3",
+          "B"
+        ],
+        "steps": 11
+      },
+      {
+        "via": [
+          "T2",
+          "K3"
+        ],
+        "steps": 16
+      }
+    ],
+    "searchCheckpoint": {
+      "sourceId": "K3",
+      "ownerDistance": 14,
+      "normal": {
+        "frames": 120,
+        "noise": 10,
+        "ownerStateOnSound": "patrol"
+      },
+      "fast": {
+        "frames": 72,
+        "noise": 16,
+        "ownerStateOnSound": "investigate"
+      }
+    },
+    "checkpoint": [
+      {
+        "action": "eat",
+        "item": "cheese",
+        "slots": 4,
+        "value": 58,
+        "exit": "B",
+        "seconds": 4
+      },
+      {
+        "action": "drop",
+        "item": "cheese",
+        "slots": 4,
+        "value": 58,
+        "exit": "B",
+        "seconds": 3
+      },
+      {
+        "action": "drop",
+        "item": "thread",
+        "slots": 3,
+        "value": 72,
+        "exit": "B",
+        "seconds": 3
+      },
+      {
+        "action": "keepAll",
+        "slots": 5,
+        "value": 84,
+        "exit": "A",
+        "seconds": 62
+      }
+    ],
+    "randomDraws": {
+      "seed": 37,
+      "mode": "beforeGuarantees",
+      "firstBySite": {
+        "D1": [
+          "berry",
+          "oat"
+        ],
+        "L1": [
+          "crumb",
+          "crumb"
+        ],
+        "K3": [
+          "bell",
+          "toast",
+          "bell"
+        ],
+        "R1": [
+          "wheel",
+          "block"
+        ]
+      }
+    }
+  },
+  "postgame": {
+    "enabled": false,
+    "unlockAfter": "Q3",
+    "rotation": "onClaim",
+    "requireSingleRun": true,
+    "allowedOrigin": [
+      "site"
+    ],
+    "claimBeforeStashMerge": true,
+    "declineAction": "stashAndKeepOrder",
+    "orders": [
+      {
+        "id": "W1",
+        "name": "沙发野餐",
+        "need": {
+          "crumb": 1,
+          "cap": 1
+        },
+        "coins": 16
+      },
+      {
+        "id": "W2",
+        "name": "滚珠小赛道",
+        "need": {
+          "marble": 1,
+          "wheel": 1
+        },
+        "coins": 35
+      },
+      {
+        "id": "W3",
+        "name": "给栗子的夜宵",
+        "need": {
+          "cheese": 1,
+          "berry": 1
+        },
+        "coins": 60
+      }
+    ]
+  },
+  "save": {
+    "schemaVersion": 1,
+    "keys": [
+      "rat.profile.a",
+      "rat.profile.b"
+    ],
+    "maxTargetBytesPerKey": 262144,
+    "checksum": "CRC32",
+    "commitOn": [
+      "depart",
+      "openSite",
+      "transfer",
+      "consume",
+      "armTimer",
+      "settle",
+      "quest",
+      "sale",
+      "upgrade",
+      "hide"
+    ],
+    "retrySameRevision": true
+  }
+}

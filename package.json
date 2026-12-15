@@ -1,0 +1,20 @@
+{
+  "name": "rat-pocket",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:dev": "node scripts/build.mjs --debug",
+    "dev": "node scripts/build.mjs --serve",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "esbuild": "0.28.0",
+    "tsx": "4.22.4",
+    "typescript": "5.9.3"
+  }
+}

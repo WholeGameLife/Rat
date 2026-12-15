@@ -1,0 +1,12 @@
+{
+  "projectname": "rat-pocket",
+  "description": "鼠鼠满兜 v0.2",
+  "compileType": "minigame",
+  "miniprogramRoot": "dist/",
+  "appid": "touristappid",
+  "setting": {
+    "es6": false,
+    "minified": false,
+    "urlCheck": true
+  }
+}

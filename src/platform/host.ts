@@ -1,0 +1,108 @@
+import type { StoragePort } from './store'
+
+declare global {
+  const __WEB__: boolean
+  const __DEBUG__: boolean
+}
+
+type Touch = { identifier: number; clientX: number; clientY: number }
+type TouchHandler = (event: { changedTouches: Touch[] }) => void
+type Rect = { left: number; top: number; right: number; bottom: number }
+type WindowInfo = { windowWidth: number; windowHeight: number; pixelRatio: number; safeArea?: Rect }
+declare const wx: {
+  createCanvas(): HTMLCanvasElement
+  getWindowInfo?(): WindowInfo
+  getSystemInfoSync(): WindowInfo
+  getMenuButtonBoundingClientRect?(): Rect
+  getStorageSync(key: string): string
+  setStorageSync(key: string, value: string): void
+  onTouchStart(cb: TouchHandler): void
+  onTouchMove(cb: TouchHandler): void
+  onTouchEnd(cb: TouchHandler): void
+  onTouchCancel(cb: TouchHandler): void
+  onHide(cb: () => void): void
+  onShow(cb: () => void): void
+  onWindowResize?(cb: () => void): void
+}
+
+export interface Controls {
+  down(id: number, x: number, y: number): void
+  move(id: number, x: number, y: number): void
+  up(id: number, cancel: boolean): void
+  key(code: string, pressed: boolean): void
+  hide(): void
+  show(): void
+  resize(): void
+}
+
+export function createHost() {
+  const canvas = __WEB__ ? document.querySelector('canvas')! : wx.createCanvas()
+  const storage: StoragePort = __WEB__
+    ? {
+        read: key => localStorage.getItem(key),
+        write: (key, data) => localStorage.setItem(key, data),
+      }
+    : {
+        read: key => wx.getStorageSync(key),
+        write: (key, data) => wx.setStorageSync(key, data),
+      }
+
+  function resize() {
+    const info: WindowInfo = __WEB__
+      ? {
+          windowWidth: window.innerWidth,
+          windowHeight: window.innerHeight,
+          pixelRatio: window.devicePixelRatio,
+        }
+      : (wx.getWindowInfo?.() ?? wx.getSystemInfoSync())
+    const { windowWidth: w, windowHeight: h, safeArea: safe } = info
+    const dpr = Math.min(2.5, info.pixelRatio || 1)
+    canvas.width = Math.round(w * dpr)
+    canvas.height = Math.round(h * dpr)
+    const scale = Math.min(w / 960, h / 540)
+    const width = w / scale
+    const height = h / scale
+    const menu = __WEB__ ? undefined : wx.getMenuButtonBoundingClientRect?.()
+    let inset = __WEB__ ? 0 : 16
+    if (safe) {
+      const portrait = safe.bottom > h
+      inset = portrait ? Math.max(safe.top, w - safe.bottom) : Math.max(safe.left, w - safe.right)
+    }
+    const edge = Math.min(width * 0.12, Math.max(0, inset / scale))
+    const menuBottom = menu ? (menu.bottom + 6) / scale : 0
+    return { scale, width, height, edge, menuBottom, ratio: scale * dpr }
+  }
+
+  function listen(c: Controls) {
+    if (__WEB__) {
+      canvas.addEventListener('pointerdown', e => {
+        canvas.setPointerCapture(e.pointerId)
+        c.down(e.pointerId, e.clientX, e.clientY)
+      })
+      canvas.addEventListener('pointermove', e => c.move(e.pointerId, e.clientX, e.clientY))
+      canvas.addEventListener('pointerup', e => c.up(e.pointerId, false))
+      canvas.addEventListener('pointercancel', e => c.up(e.pointerId, true))
+      canvas.addEventListener('contextmenu', e => e.preventDefault())
+      window.addEventListener('keydown', e => {
+        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+        c.key(e.code, true)
+      })
+      window.addEventListener('keyup', e => c.key(e.code, false))
+      window.addEventListener('resize', c.resize)
+      window.addEventListener('blur', c.hide)
+      window.addEventListener('focus', c.show)
+      document.addEventListener('visibilitychange', () => (document.hidden ? c.hide() : c.show()))
+      window.addEventListener('pagehide', c.hide)
+    } else {
+      wx.onTouchStart(e => e.changedTouches.forEach(t => c.down(t.identifier, t.clientX, t.clientY)))
+      wx.onTouchMove(e => e.changedTouches.forEach(t => c.move(t.identifier, t.clientX, t.clientY)))
+      wx.onTouchEnd(e => e.changedTouches.forEach(t => c.up(t.identifier, false)))
+      wx.onTouchCancel(e => e.changedTouches.forEach(t => c.up(t.identifier, true)))
+      wx.onHide(c.hide)
+      wx.onShow(c.show)
+      wx.onWindowResize?.(c.resize)
+    }
+  }
+  return { canvas, storage, resize, listen }
+}
+export type Screen = ReturnType<ReturnType<typeof createHost>['resize']>
