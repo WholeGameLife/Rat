@@ -1,7 +1,9 @@
 import { map, owner, rules, slots, type Point, type Site, type Vec } from '../core/config'
 import { ray } from '../core/grid'
 import type { Run, Sound } from '../core/model'
+import { inView } from '../core/perception'
 import { overload } from '../core/sim'
+import { drawFog } from './fog'
 import {
   box,
   finish,
@@ -27,9 +29,10 @@ export const tile = 960 / rules.viewSteps[0]
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export type Ripple = Sound & { start: number }
 export function camera(pos: Point, w: number, h: number, edge: number): Vec {
+  const margin = Math.max(w * 0.33, edge + 205)
   return [
-    clamp(w / 2 - pos[0] * tile, w - (map.bounds[2] + 2.5) * tile - edge, 1.5 * tile + edge),
-    clamp(h / 2 - pos[1] * tile, h - (map.bounds[3] + 1.5) * tile, 1.5 * tile),
+    clamp(w / 2 - pos[0] * tile, w - map.bounds[2] * tile - margin + 4 * tile, margin - 4 * tile),
+    clamp(h / 2 - pos[1] * tile, h - map.bounds[3] * tile - h * 0.4 + 6 * tile, h * 0.4 - 6 * tile),
   ]
 }
 
@@ -266,11 +269,15 @@ function slippers(c: Ctx, run: Run, t: number) {
 
 export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge: number, t: number, ripples: Ripple[]) {
   const [ox, oy] = camera(run.pos, width, height, edge)
-  box(c, 0, 0, width, height, 0, '#342133')
+  box(c, 0, 0, width, height, 0, '#19192e')
   local(c, ox, oy)
   const right = width - ox
   const bottom = height - oy
   const [, , w, h] = map.bounds
+  c.save()
+  c.beginPath()
+  c.rect(-tile / 2, -tile / 2, (w + 1) * tile, (h + 1) * tile)
+  c.clip()
   box(c, 0, 0, w * tile, h * tile, 0, '#a5724e')
   for (const [key, room] of Object.entries(map.rooms)) floor(c, key, room.rect, -ox, -oy, right, bottom)
   for (const rect of [[0, 0, w, 0], [0, h, w, h], [0, 0, 0, h], [w, 0, w, h], ...map.walls]) wall(c, rect)
@@ -281,6 +288,7 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     furniture(c, s, run.containers[s.id]?.opened)
   }
   for (const exit of map.exits) {
+    if (!inView(run.pos, exit.at)) continue
     const blocked = overload(run, exit) > 0
     local(c, exit.at[0] * tile, exit.at[1] * tile)
     if (!blocked) glow(c, 0, -4, 72 + 5 * Math.sin(t * 3), 'rgba(255,241,77,0.85)')
@@ -291,7 +299,7 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     c.restore()
   }
   for (const timer of map.timers)
-    if (run.timers.includes(timer.id)) {
+    if (run.timers.includes(timer.id) && inView(run.pos, timer.at)) {
       local(c, timer.at[0] * tile, timer.at[1] * tile)
       oval(c, 0, 4, 20, 19, run.usedTimers.includes(timer.id) ? '#77616a' : '#e95041', ink, 3)
       box(c, -7, -20, 14, 8, 4, '#ffb85a', ink)
@@ -302,7 +310,7 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     }
   for (const s of map.sites) {
     const boxState = run.containers[s.id]
-    if (!boxState) continue
+    if (!boxState || !inView(run.pos, s.at)) continue
     const x = s.at[0] * tile
     const y = s.at[1] * tile
     if (x < -ox - 100 || x > right + 100 || y < -oy - 70 || y > bottom + 70) continue
@@ -330,8 +338,9 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     if (s.id === rules.tutorial.firstSearchSite && run.quest === 0 && !boxState.opened)
       itemIcon(c, 'lint', x + 33, y + 18, 0.78)
   }
-  for (const ground of run.ground)
-    itemIcon(c, ground.item.kind, ground.pos[0] * tile + 19, ground.pos[1] * tile + 8, 0.76)
+  for (const ground of run.ground) {
+    if (inView(run.pos, ground.pos)) itemIcon(c, ground.item.kind, ground.pos[0] * tile + 19, ground.pos[1] * tile + 8, 0.76)
+  }
   for (const ripple of ripples) {
     const u = (t - ripple.start) / 0.8
     if (u >= 1 || u < 0) continue
@@ -340,7 +349,9 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     oval(c, ripple.pos[0] * tile, ripple.pos[1] * tile, r, r, '', '#fff4ab', 3)
     c.globalAlpha = 1
   }
-  slippers(c, run, t)
+  if (inView(run.pos, run.owner.pos)) slippers(c, run, t)
+  drawFog(c, run, tile)
+  c.restore()
   mouseSprite(c, run, t)
   c.restore()
 }

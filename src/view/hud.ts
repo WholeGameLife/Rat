@@ -11,10 +11,13 @@ import {
   rules,
   slots,
   unit,
+  type Exit,
   type Item,
   type Point,
 } from '../core/config'
 import { center, distance, path, steps, within } from '../core/grid'
+import type { Run } from '../core/model'
+import { inView, known } from '../core/perception'
 import { missing } from '../core/profile'
 import { blockedExit, overload, remaining, searchCost, travelTime } from '../core/sim'
 import type { Screen } from '../platform/host'
@@ -36,6 +39,7 @@ import {
   text,
 } from './paint'
 import { UI } from './widgets'
+import { drawFog } from './fog'
 import { camera, clamp, tile } from './world'
 
 const glass = '#371d2be8'
@@ -44,6 +48,14 @@ const red = '#ff8762'
 
 function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function returnHint(run: Run, exit: Exit) {
+  if (!known(run, exit.at)) return '未发现'
+  const over = overload(run, exit)
+  if (over) return `超出${over}格`
+  const seconds = travelTime(run, exit)
+  return Number.isFinite(seconds) ? `约${seconds}秒` : '探路中'
 }
 
 function status(ui: UI, app: Session, screen: Screen) {
@@ -105,7 +117,7 @@ function status(ui: UI, app: Session, screen: Screen) {
   for (const d of [-5, 5]) box(c, pauseX + d - 2.5, pauseY - 9, 5, 18, 2, paper)
   ui.zone(pauseX - 26, pauseY - 26, 52, 52, () => app.pause())
   if (sec <= 60) {
-    const times = map.exits.map(e => `${e.id} ${overload(run, e) ? '超限' : travelTime(run, e) + '秒'}`)
+    const times = map.exits.map(e => `${e.id} ${returnHint(run, e)}`)
     box(c, width / 2 - 127, 74, 254, 31, 14, glass)
     text(c, `${times.join('    ')}  ·  未计躲避`, width / 2, 90, 16, gold)
   }
@@ -126,11 +138,14 @@ function cue(ui: UI, app: Session, screen: Screen) {
     oval(c, x, y - 40, 3, 2 + exposure * 3, ink)
   }
   if (
+    !inView(run.pos, run.owner.pos) &&
     distance(run.pos, run.owner.pos) <= rules.ownerAwarenessCueSteps + 1 &&
     steps(run.pos, run.owner.pos) <= rules.ownerAwarenessCueSteps
   ) {
     const [dx, dy] = [run.owner.pos[0] - run.pos[0], run.owner.pos[1] - run.pos[1]]
-    const a = Math.atan2(dy, dx)
+    // Footsteps convey a general direction, not an exact bearing through walls.
+    const sector = Math.PI / 4
+    const a = Math.round(Math.atan2(dy, dx) / sector) * sector
     const r = Math.min((width / 2 - edge - 56) / Math.abs(Math.cos(a)), (height / 2 - 73) / Math.abs(Math.sin(a)))
     local(c, width / 2 + Math.cos(a) * r, height / 2 + Math.sin(a) * r, 1, a)
     shape(
@@ -424,43 +439,57 @@ export function fullMap(ui: UI, app: Session) {
   const c = ui.c
   const run = app.run
   ui.clear()
-  ui.sheet(93, 35, 774, 465, '晚饭后的家')
+  const room = Object.values(map.rooms).find(({ rect: [x, y, r, b] }) =>
+    run.pos[0] >= x && run.pos[0] <= r && run.pos[1] >= y && run.pos[1] <= b
+  )
+  ui.sheet(93, 35, 774, 465, room ? `探索地图 · ${room.name}` : map.name)
   local(c, 134, 85, 6.7)
-  const rect = ([x, y, r, b]: Point, fill: string) => box(c, x - 0.5, y - 0.5, r - x + 1, b - y + 1, 0.2, fill)
+  const rect = ([x, y, r, b]: Point, fill: string) => {
+    c.fillStyle = fill
+    c.fillRect(x - 0.5, y - 0.5, r - x + 1, b - y + 1)
+  }
   rect(map.bounds, '#714337')
-  for (const [i, room] of Object.values(map.rooms).entries()) {
-    rect(room.rect, ['#d69456', '#be7149', '#b88767', '#6fa79b'][i])
-    const [x, y] = room.rect
-    text(c, room.name, x + 4, y + 3, 2.5, ink, 'left')
+  for (const [i, area] of Object.values(map.rooms).entries()) {
+    rect(area.rect, ['#d69456', '#be7149', '#b88767', '#6fa79b'][i])
   }
   for (const [x, y, w, h] of map.walls) rect([x, y, w, h], dark)
   for (const s of map.sites) if (s.solid) rect(s.solid, '#663f36')
+  drawFog(c, run, 1)
+  for (let y = 3; y < map.bounds[3]; y += 5) {
+    for (let x = 3; x < map.bounds[2]; x += 5) {
+      if (!known(run, [x, y])) oval(c, x, y, 0.18, 0.18, '#ffffff30')
+    }
+  }
   for (const e of map.exits) {
+    if (!known(run, e.at)) continue
     const color = overload(run, e) ? '#775c58' : e.id === 'A' ? '#fff5c0' : '#92ffbd'
-    const route = path(run.pos, e.at)
+    const route = path(run.pos, e.at, run.explored)
     if (route.length) stroke(c, color, 0.42, [...center(run.pos)], ...route)
     oval(c, e.at[0], e.at[1], 2, 2, color, ink, 0.3)
     text(c, e.id, e.at[0], e.at[1], 2.8, ink)
   }
   for (const s of map.sites) {
     const container = run.containers[s.id]
-    if (!container?.loot.length) continue
+    if (!container?.loot.length || !known(run, s.at)) continue
     text(c, s.id, s.at[0], s.at[1], 2.25, gold, 'center', ink, 0.55)
   }
   for (const timer of map.timers) {
-    if (run.timers.includes(timer.id) && !run.usedTimers.includes(timer.id))
+    if (known(run, timer.at) && run.timers.includes(timer.id) && !run.usedTimers.includes(timer.id))
       text(c, timer.id, timer.at[0], timer.at[1], 2.2, paper, 'center', ink, 0.5)
   }
-  oval(c, run.pos[0], run.pos[1], 1.3, 1.3, '#48e8d1', ink, 0.4)
-  oval(c, run.owner.pos[0], run.owner.pos[1], 1.45, 1.45, '#fb5538', ink, 0.4)
+  if (inView(run.pos, run.owner.pos)) oval(c, run.owner.pos[0], run.owner.pos[1], 1.45, 1.45, '#fb5538', ink, 0.4)
+  if (map.exits.some(e => distance(e.at, run.pos) < 1.5)) {
+    oval(c, run.pos[0], run.pos[1], 2.4, 2.4, '', '#48e8d1', 0.48)
+  } else oval(c, run.pos[0], run.pos[1], 1.3, 1.3, '#48e8d1', ink, 0.4)
   c.restore()
   text(c, clock(remaining(run)), 738, 106, 26, ink)
   for (const [i, e] of map.exits.entries()) {
-    text(c, `${e.id}  ${e.name}`, 740, 164 + i * 103, 20, ink)
-    const time = overload(run, e) ? `超出 ${overload(run, e)} 格` : `约 ${travelTime(run, e)} 秒`
-    text(c, `${e.maxSlots ?? run.capacity} 格  ·  ${time}`, 740, 205 + i * 103, 19, '#9d4827')
+    const found = known(run, e.at)
+    text(c, `${e.id}  ${found ? e.name : '未知出口'}`, 740, 164 + i * 103, 20, ink)
+    const capacity = found ? `${e.maxSlots ?? run.capacity} 格  ·  ` : ''
+    text(c, capacity + returnHint(run, e), 740, 205 + i * 103, 19, '#9d4827')
   }
-  text(c, '步行估时，未计躲避', 740, 366, 16, '#77402e')
+  text(c, '沿已探索的路步行估时', 740, 366, 16, '#77402e')
   oval(c, 681, 421, 7, 7, '#48e8d1', ink, 2)
   text(c, '你', 705, 421, 17, ink)
   oval(c, 751, 421, 7, 7, '#fb5538', ink, 2)

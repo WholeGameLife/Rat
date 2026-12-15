@@ -18,11 +18,13 @@ import {
 import { axis, distance, move, same, steps, within } from './grid'
 import type { Action, Command, Events, Input, Outcome, Run, Target } from './model'
 import { updateOwner } from './owner'
+import { explore } from './perception'
 
 export const remaining = (run: Run) => Math.max(0, rules.limitSec - Math.floor(run.frame / hz))
 export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromSlots ? rules.heavySpeedFactor : 1)
 export const walkSpeed = (run: Run) => mouse.speed.walk * weightFactor(run)
-export const travelTime = (run: Run, exit: Exit) => Math.ceil(steps(run.pos, exit.at) / walkSpeed(run) + exit.holdSec)
+export const travelTime = (run: Run, exit: Exit) =>
+  Math.ceil(steps(run.pos, exit.at, run.explored) / walkSpeed(run) + exit.holdSec)
 export const overload = (run: Run, exit: Exit) => Math.max(0, slots(run.pocket) - (exit.maxSlots ?? run.capacity))
 
 export function blockedExit(run: Run, exit: Exit) {
@@ -208,6 +210,7 @@ function updateMouse(run: Run, input: Input, events: Events) {
     const before = [...run.pos]
     move(run.pos, dir, (mouse.speed[run.gait] * weightFactor(run)) / hz)
     if (same(before, run.pos)) run.gait = 'idle'
+    else explore(run)
   }
   run.satiety = Math.max(0, run.satiety - (satiety.costPerSec * unit) / hz)
   if (!run.satiety && run.hungryTicks++ % frames(satiety.emptyNoisePeriodSec) === 0) {

@@ -11,6 +11,7 @@ type Rect = { left: number; top: number; right: number; bottom: number }
 type WindowInfo = { windowWidth: number; windowHeight: number; pixelRatio: number; safeArea?: Rect }
 declare const wx: {
   createCanvas(): HTMLCanvasElement
+  createOffscreenCanvas?(options: { type: '2d'; width: number; height: number }): HTMLCanvasElement
   getWindowInfo?(): WindowInfo
   getSystemInfoSync(): WindowInfo
   getMenuButtonBoundingClientRect?(): Rect
@@ -23,6 +24,15 @@ declare const wx: {
   onHide(cb: () => void): void
   onShow(cb: () => void): void
   onWindowResize?(cb: () => void): void
+}
+
+export function offscreenCanvas(width: number, height: number) {
+  const canvas = __WEB__
+    ? document.createElement('canvas')
+    : (wx.createOffscreenCanvas?.({ type: '2d', width, height }) ?? wx.createCanvas())
+  canvas.width = width
+  canvas.height = height
+  return canvas
 }
 
 export interface Controls {

@@ -128,9 +128,13 @@
   },
   "mouse": {
     "speed": {
-      "sneak": 1.1,
-      "walk": 2,
-      "sprint": 3.6
+      "sneak": 1.65,
+      "walk": 3,
+      "sprint": 5.4
+    },
+    "vision": {
+      "clearRadius": 4.5,
+      "range": 9
     },
     "noise": {
       "sneak": 0,
@@ -1232,7 +1236,7 @@
         "slots": 5,
         "value": 84,
         "exit": "A",
-        "seconds": 62
+        "seconds": 42
       }
     ],
     "randomDraws": {

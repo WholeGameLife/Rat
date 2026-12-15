@@ -21,8 +21,9 @@ import {
   type ItemId,
   type Start,
 } from './config'
-import { center } from './grid'
+import { center, emptyExploration } from './grid'
 import type { Container, Outcome, Profile, Receipt, Run } from './model'
+import { explore, restoreTrail } from './perception'
 
 export function fresh(): Profile {
   return { schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, quest: 0, upgrades: [] }
@@ -100,6 +101,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     frame: 0,
     ...drawLoot(seed, id),
     pos: center(map.spawn),
+    explored: emptyExploration(),
     facing: [1, 0],
     gait: 'idle',
     stamina: mouse.stamina.max * unit,
@@ -136,6 +138,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     run.pocket.push({ id: `${id}:carry`, kind: carry, carried: true })
   }
   guarantee(profile, run)
+  explore(run)
   profile.run = run
   delete profile.receipt
   return run
@@ -169,6 +172,7 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
     run.owner.facing = center(input.ownerFacing)
     run.owner.waypoint = input.nextPatrolIndex
     run.owner.target = center(owner.patrol[input.nextPatrolIndex])
+    restoreTrail(run)
   }
   return profile
 }

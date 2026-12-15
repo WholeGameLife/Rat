@@ -1,6 +1,7 @@
 import { Session } from './app'
 import { hz, map, rules } from './core/config'
 import { distance } from './core/grid'
+import { inView } from './core/perception'
 import { createHost } from './platform/host'
 import { Store } from './platform/store'
 import { drawDen } from './view/den'
@@ -161,7 +162,7 @@ host.listen({
     }
     const [ox, oy] = camera(app.run.pos, screen.width, screen.height, screen.edge)
     const pos = [(x - ox) / tile, (y - oy) / tile]
-    const marker = map.sites.find(s => distance(pos, s.at) < 1.25)
+    const marker = map.sites.find(s => distance(pos, s.at) < 1.25 && inView(app.run.pos, s.at))
     if (marker) app.focus = marker.id
   },
   move(id, px, py) {

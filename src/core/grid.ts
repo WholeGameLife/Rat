@@ -15,6 +15,8 @@ export const center = ([x, y]: Point): Vec => [Math.round(x), Math.round(y)]
 export const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1]
 export const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
 export const index = ([x, y]: Point) => Math.round(y) * width + Math.round(x)
+export const emptyExploration = (): number[] => new Array(Math.ceil(cells / 32)).fill(0)
+export const exploredCell = (explored: number[], i: number) => !!(explored[i >>> 5] & (1 << (i & 31)))
 const coords = (i: number): Vec => [i % width, Math.floor(i / width)]
 export const blocked = (x: number, y: number) =>
   x <= left || y <= top || x >= right || y >= bottom || !!solid[y * width + x]
@@ -33,10 +35,11 @@ for (const site of map.sites) if (site.solid) fill(site.solid)
 const queue = new Int16Array(cells)
 const prev = new Int16Array(cells)
 const cost = new Int16Array(cells)
-function find(from: Point, to: Point): number {
+function find(from: Point, to: Point, explored?: number[]): number {
   const start = index(from)
   const end = index(to)
   if (solid[start] || solid[end]) return Infinity
+  if (explored && (!exploredCell(explored, start) || !exploredCell(explored, end))) return Infinity
   let head = 0
   let tail = 0
   queue[tail++] = start
@@ -49,6 +52,7 @@ function find(from: Point, to: Point): number {
     for (const offset of neighbors) {
       const next = here + offset
       if (solid[next] || prev[next] !== -1) continue
+      if (explored && !exploredCell(explored, next)) continue
       prev[next] = here
       cost[next] = cost[here] + 1
       queue[tail++] = next
@@ -57,19 +61,19 @@ function find(from: Point, to: Point): number {
   return Infinity
 }
 
-export function path(from: Point, to: Point) {
+export function path(from: Point, to: Point, explored?: number[]) {
   const result: Vec[] = []
-  if (!Number.isFinite(find(from, to))) return result
+  if (!Number.isFinite(find(from, to, explored))) return result
   for (let i = index(to); i !== index(from); i = prev[i]) result.push(coords(i))
   return result.reverse()
 }
 
 // The player is always on an edge or a cell centre. Consider both ends of an unfinished step.
-export function steps(from: Point, to: Point) {
+export function steps(from: Point, to: Point, explored?: number[]) {
   const a: Vec = [Math.floor(from[0]), Math.floor(from[1])]
   const b: Vec = [Math.ceil(from[0]), Math.ceil(from[1])]
-  if (same(a, b)) return find(a, to)
-  return Math.min(distance(a, from) + find(a, to), distance(b, from) + find(b, to))
+  if (same(a, b)) return find(a, to, explored)
+  return Math.min(distance(a, from) + find(a, to, explored), distance(b, from) + find(b, to, explored))
 }
 
 // Traverse grid boundaries in ray order. At a corner both touching cells obstruct sight.

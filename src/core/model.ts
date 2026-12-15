@@ -50,6 +50,7 @@ export interface Run {
   random: number
   frame: number
   pos: Vec
+  explored: number[]
   facing: Vec
   gait: Gait
   stamina: number

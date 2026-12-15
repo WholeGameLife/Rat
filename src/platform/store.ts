@@ -1,6 +1,7 @@
 import { config } from '../core/config'
 import type { Profile } from '../core/model'
 import { fresh } from '../core/profile'
+import { restoreTrail } from '../core/perception'
 
 export interface StoragePort {
   read(key: string): string | null
@@ -62,7 +63,11 @@ export class Store {
     }
     this.revision = latest?.revision ?? 0
     const profile = latest?.profile ?? fresh()
-    if (profile.run) delete profile.run.action
+    if (profile.run) {
+      const run = profile.run
+      delete run.action
+      if (!run.explored) restoreTrail(run)
+    }
     return { profile, corrupt: damaged && !latest, recovered: damaged ? latest?.time : undefined }
   }
 

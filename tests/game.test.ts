@@ -3,6 +3,7 @@ import test from 'node:test'
 import { config, frames, map, owner, price, rules, slots, unit, type ItemId, type Vec } from '../src/core/config'
 import { axis, blocked, center, path, steps, visible } from '../src/core/grid'
 import type { Command, Input, Run } from '../src/core/model'
+import { explore, inView, known, terrainLight } from '../src/core/perception'
 import { buy, deliver, depart, drawLoot, fresh, sell, settle, trial } from '../src/core/profile'
 import { blockedExit, terminal, tick, travelTime, walkSpeed } from '../src/core/sim'
 import { Store, type StoragePort } from '../src/platform/store'
@@ -77,12 +78,13 @@ test('种子 37、零种子回退、委托保底与首晚交付', () => {
     run.containers.L1.loot.map(i => i.kind),
     ['lint', 'crumb']
   )
-  advance(run, { x: 1 }, 75)
-  advance(run, { y: 1 }, 45)
+  advance(run, { x: 1 }, 50)
+  advance(run, { y: 1 }, 30)
+  assert.deepEqual(run.pos, [9, 9])
   assert.equal(act(run, { type: 'search', id: 'L1' }, 45).open, 'L1')
   for (const item of [...run.containers.L1.loot]) act(run, { type: 'take', site: 'L1', id: item.id })
-  advance(run, { y: -1 }, 45)
-  advance(run, { x: -1 }, 75)
+  advance(run, { y: -1 }, 30)
+  advance(run, { x: -1 }, 50)
   const result = act(run, { type: 'extract', id: 'A' }, 60)
   assert.equal(result.outcome, 'extracted')
   const receipt = settle(profile, run.id, result.outcome, result.exit)
@@ -150,7 +152,7 @@ test('窄缝四种取舍与七格口袋，进食和撤离逐帧完成', () => {
       run.capacity = capacity
       const [a, b] = map.exits
       assert.match(blockedExit(run, b), /多了 1 格/)
-      assert.equal(walkSpeed(run), 1.8)
+      assert.equal(walkSpeed(run), 2.7)
       if (expected.action === 'keepAll') assert.equal(travelTime(run, a), expected.seconds)
       else {
         const id = run.pocket.find(i => i.kind === expected.item)!.id
@@ -159,7 +161,7 @@ test('窄缝四种取舍与七格口袋，进食和撤离逐帧完成', () => {
           assert.equal(slots(run.pocket), 5)
           tick(run)
         } else act(run, { type: 'drop', id })
-        assert.equal(walkSpeed(run), 2)
+        assert.equal(walkSpeed(run), 3)
         assert.equal(blockedExit(run, b), '')
       }
       assert.equal(slots(run.pocket), expected.slots)
@@ -204,12 +206,20 @@ test('换物、丢弃、捡回保持唯一编号，越界和重复操作无效',
   assert.equal(box.loot.length, 0)
 })
 
+test('每秒实际移动距离与蹑行、走路、冲刺三档速度一致', () => {
+  for (const [input, speed] of [[{ x: 0.3 }, 1.65], [{ x: 1 }, 3], [{ x: 1, sprint: true }, 5.4]] as const) {
+    const run = depart(fresh(), 37)
+    advance(run, input, frames(1))
+    assert.ok(Math.abs(run.pos[0] - map.spawn[0] - speed) < 1e-8)
+  }
+})
+
 test('体力耗尽必须松手重按，150 秒饱食度为 20，200 秒首次肚子叫', () => {
   const run = depart(fresh(), 37)
   advance(run, { x: 1, sprint: true }, 120)
   assert.equal(run.stamina, 0)
   assert.equal(run.sprintLock, true)
-  advance(run, { x: 1, sprint: true }, 100)
+  advance(run, { x: -1, sprint: true }, 100)
   assert.equal(run.gait, 'walk')
   tick(run, { x: 1 })
   tick(run, { x: 1, sprint: true })
@@ -316,6 +326,52 @@ class Memory implements StoragePort {
     this.data[key] = data
   }
 }
+
+test('视野从近到远渐暗，墙和沙发遮挡，门洞透光', () => {
+  assert.equal(terrainLight([4, 6], 8, 6), 1)
+  const fade = terrainLight([4, 6], 11, 6)
+  assert.ok(fade > 0 && fade < 1)
+  assert.equal(terrainLight([4, 6], 13, 6), 0)
+  assert.equal(inView([4, 6], [13, 6]), false)
+  assert.equal(inView([9, 9], [9, 14]), false)
+  assert.ok(terrainLight([9, 9], 9, 10) > 0)
+  assert.equal(terrainLight([9, 9], 9, 14), 0)
+  assert.equal(inView([34, 9], [38, 9]), false)
+  assert.equal(inView([34, 12], [38, 12]), true)
+})
+
+test('地图只沿探索过的通道估时，离开后记住地形并隐藏动态目标', () => {
+  const run = depart(fresh(), 37)
+  const [a, b] = map.exits
+  assert.ok(known(run, a.at))
+  assert.equal(known(run, b.at), false)
+  assert.equal(travelTime(run, b), Infinity)
+  explore(run, b.at)
+  assert.ok(known(run, b.at))
+  assert.deepEqual(path(run.pos, b.at, run.explored), [])
+  assert.equal(travelTime(run, b), Infinity)
+  advance(run, { x: 1 }, frames(4))
+  assert.ok(known(run, a.at))
+  assert.equal(inView(run.pos, a.at), false)
+  assert.equal(travelTime(run, a), 6)
+  assert.equal(known(depart(fresh(), 37), b.at), false)
+})
+
+test('重启保留本局迷雾，旧存档可补回通向出发点的路径', () => {
+  const port = new Memory()
+  const store = new Store(port)
+  const profile = fresh()
+  const run = depart(profile, 37)
+  advance(run, { x: 1 }, frames(5))
+  assert.ok(store.save(profile))
+  assert.deepEqual(new Store(port).load().profile.run?.explored, run.explored)
+  Reflect.deleteProperty(run, 'explored')
+  assert.ok(store.save(profile))
+  const restored = new Store(port).load().profile.run!
+  assert.deepEqual(restored.pos, run.pos)
+  assert.equal(travelTime(restored, map.exits[0]), 7)
+  assert.equal(known(restored, map.exits[1].at), false)
+})
 
 test('玻璃珠只扣一次，读档恢复待响事件，结算重读不重复入仓', () => {
   const port = new Memory()
