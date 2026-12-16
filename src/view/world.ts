@@ -7,6 +7,7 @@ import { nearPassage, overload } from '../core/sim'
 import { drawFog } from './fog'
 import { drawCabinet, drawTable, drawUpholstery } from './furnishings'
 import { drawCover, drawPassages } from './scenery'
+import { drawScent } from './signals'
 import {
   box,
   finish,
@@ -323,6 +324,7 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     furniture(c, s, run.containers[s.id]?.opened)
   }
   drawPassages(c, run, tile, t)
+  drawScent(c, run, tile)
   for (const exit of map.exits) {
     if (!canSee(run, exit.at)) continue
     const blocked = overload(run, exit) > 0

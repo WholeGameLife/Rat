@@ -1,6 +1,7 @@
 import type { Counts, Item, Point, Start, Vec } from './config'
 import type { LootGrid } from './lootGrid'
 import type { BagId, Placement } from './pocket'
+import type { SensorSlot, SensorLoadout, ScentMark } from './sensors'
 
 export type Gait = 'idle' | 'sneak' | 'walk' | 'sprint'
 export type OwnerMode = 'patrol' | 'investigate' | 'chase' | 'trace'
@@ -14,6 +15,7 @@ export type Sound = {
 export interface Owner {
   pos: Vec
   facing: Vec
+  moving: boolean
   mode: OwnerMode
   waypoint: number
   target: Vec
@@ -74,6 +76,8 @@ export interface Run {
   footstep: number
   hungryTicks: number
   bag: BagId
+  sensors: SensorLoadout
+  scentTrail: ScentMark[]
   layout: Record<string, Placement>
   regenDelay: number
   pocket: Item[]
@@ -110,6 +114,8 @@ export interface Profile {
   upgrades: string[]
   bag: BagId
   ownedBags: BagId[]
+  sensors: SensorLoadout
+  ownedSensors: Record<SensorSlot, number[]>
   best?: Receipt
   run?: Run
   receipt?: Receipt

@@ -1,13 +1,14 @@
-import { has, items, map, quests, rules, slots, type Item, type ItemId, type Start } from './core/config'
+import { has, items, map, quests, rules, sensors, slots, type Item, type ItemId, type Start } from './core/config'
 import { mouseTerrain, within } from './core/grid'
 import type { Command, Events, PocketCommand, Profile, Run, Target } from './core/model'
 import { bagOf, dimensions, firstFit, fits, insideBag, overlaps, type BagId, type Placement } from './core/pocket'
-import { buy, deliver, depart, equipBag, fresh, missing, sell, settle, trial } from './core/profile'
+import { buy, deliver, depart, equipBag, equipSensor, fresh, missing, sell, settle, trial } from './core/profile'
+import { sensorNames, type SensorSlot } from './core/sensors'
 import { blockedExit, editPocket, foundLoot, nearby, nearPassage, overload, tick } from './core/sim'
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
-export type Panel = 'home' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'bag'
+export type Panel = 'home' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
 type Prompt = { message: string; ok: string; confirm: () => void }
 export type Stick = { id: number; x: number; y: number; dx: number; dy: number }
 export type BagDrag = {
@@ -23,6 +24,7 @@ export class Session {
   start: Start = 'normal'
   carry?: ItemId
   selected?: ItemId
+  sensorSlot: SensorSlot = 'scent'
   site?: string
   lastFind?: { id: string; time: number }
   lootPage = 0
@@ -172,6 +174,22 @@ export class Session {
     }
     if (this.profile.ownedBags.includes(id)) return change()
     this.ask(`花 ${bag.price} 米币购买并装备${bag.name}？`, '购买并装备', change)
+  }
+
+  equipSensor(tier: number) {
+    const slot = this.sensorSlot
+    const item = sensors.tiers[tier]
+    if (!item || this.profile.run || this.profile.sensors[slot] === tier) return
+    const name = item.name + sensorNames[slot]
+    const change = () => {
+      if (!equipSensor(this.profile, slot, tier)) return this.notify('米币还不够')
+      this.notify(`已装备${name}`)
+      this.save()
+    }
+    if (this.profile.ownedSensors[slot].includes(tier)) return change()
+    const short = item.price - this.profile.coins
+    if (short > 0) return this.notify(`解锁${name}还差 ${short} 米币`)
+    this.ask(`花 ${item.price} 米币购买并装备${name}？`, '购买并装备', change)
   }
 
   sell(single?: ItemId) {

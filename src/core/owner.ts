@@ -1,6 +1,7 @@
 import { frames, hz, owner as tuning, unit, type Point, type Vec } from './config'
 import { center, distance, path, same, shelter, steps, visible } from './grid'
 import type { Events, Owner, OwnerMode, Run, Sound } from './model'
+import { trackOwner } from './sensors'
 
 const cosLimit = Math.cos((tuning.visionAngleDeg * Math.PI) / 360)
 
@@ -136,7 +137,9 @@ export function updateOwner(run: Run, events: Events) {
     const target = audible(run, events.sounds, hearing)
     if (target) direct(o, 'investigate', target)
   }
+  const previous: Vec = [...o.pos]
   advance(o, speedPercent)
+  trackOwner(run, previous)
   o.sees = inSight(o, run.pos, vision)
   const touching = o.mode === 'chase' && o.sees && distance(o.pos, run.pos) <= tuning.contactRange
   o.contact = touching ? o.contact + 1 : 0

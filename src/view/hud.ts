@@ -14,10 +14,11 @@ import {
 } from '../core/config'
 import { center, distance, mouseTerrain, passages, path, roomAt, within } from '../core/grid'
 import type { Run } from '../core/model'
-import { alertness, soundPath } from '../core/owner'
+import { alertness } from '../core/owner'
 import { canSee, known } from '../core/perception'
 import { cellCount, usedCells } from '../core/pocket'
 import { jobs, missing } from '../core/profile'
+import { footstepSignal } from '../core/sensors'
 import { blockedExit, nearPassage, overload, remaining, searchNoise, travelTime } from '../core/sim'
 import type { Screen } from '../platform/host'
 import {
@@ -40,7 +41,9 @@ import {
 } from './paint'
 import { UI } from './widgets'
 import { drawFog } from './fog'
+import { wornGear } from './gear'
 import { teeth } from './scenery'
+import { drawScent, soundWave } from './signals'
 import { camera, clamp, tile } from './world'
 
 const glass = '#371d2be8'
@@ -150,9 +153,13 @@ function status(ui: UI, app: Session, screen: Screen) {
   if (app.panel === 'bag') {
     box(c, x, 133, 121, 43, 19, glass, '#dc995b', 2)
     text(c, clock(sec), x + 61, 155, 24, sec <= 30 ? red : paper)
+    wornGear(c, run.sensors, x, 189)
     return
   }
   objectives(ui, app, x, q ? 131 : 93)
+  const gearY = q ? 204 : 166
+  wornGear(c, run.sensors, x, gearY)
+  ui.zone(x, gearY, 209, 38, () => app.notify('绿色脚印显示主人的路线，音纹指向脚步声'))
   box(c, width / 2 - 71, 13, 142, 54, 24, glass, '#dc995b', 2.5)
   oval(c, width / 2 - 42, 40, 13, 13, '', gold, 2.5)
   stroke(c, gold, 2.6, [width / 2 - 42, 33], [width / 2 - 42, 40], [width / 2 - 36, 44])
@@ -179,44 +186,30 @@ function cue(ui: UI, app: Session, screen: Screen) {
   const { c } = ui
   const { run } = app
   const { width, height, edge } = screen
-  if (app.panel === 'bag') return
+  const signal = footstepSignal(run)
+  const bag = app.panel === 'bag'
+  // When the slippers fill the gap beside the mouse, move the wave to the clock.
+  const compact = bag || (signal && signal.steps < 3 && canSee(run, run.owner.pos))
+  if (signal && compact) {
+    const cx = bag ? edge + 189 : width / 2 - 110
+    const cy = bag ? 155 : 40
+    oval(c, cx, cy, 30, 30, glass, '#dc995b', 2)
+    paw(c, cx, cy, 0.65, paper)
+    soundWave(c, cx, cy, signal.angle, signal.strength, signal.beat, 0.25)
+  }
+  if (bag) return
   const [ox, oy] = camera(run.pos, width, height, edge)
   const x = ox + run.pos[0] * tile
   const y = oy + run.pos[1] * tile
   const exposure = run.owner.exposure / (unit * owner.exposureMax)
-  const warningRange = rules.ownerAwarenessCueSteps + alertness(run).hearing
   if (exposure) {
     oval(c, x, y - 40, 19, 4 + exposure * 10, paper, ink, 2.5)
     oval(c, x, y - 40, 4 + exposure * 5, 2 + exposure * 8, '#ba3935')
     oval(c, x, y - 40, 3, 2 + exposure * 3, ink)
   }
-  const ownerX = ox + run.owner.pos[0] * tile
-  const ownerY = oy + run.owner.pos[1] * tile
-  const offScreen = ownerX < edge + 25 || ownerX > width - edge - 25 || ownerY < 35 || ownerY > height - 25
-  const warn = canSee(run, run.owner.pos)
-    ? offScreen
-    : distance(run.pos, run.owner.pos) <= warningRange + 1 && soundPath(run, run.pos).d <= warningRange
-  if (warn) {
-    const [dx, dy] = [run.owner.pos[0] - run.pos[0], run.owner.pos[1] - run.pos[1]]
-    // Footsteps convey a general direction, not an exact bearing through walls.
-    const sector = Math.PI / 4
-    const a = Math.round(Math.atan2(dy, dx) / sector) * sector
-    local(c, x + Math.cos(a) * 93, y + Math.sin(a) * 93, 1, a)
-    shape(
-      c,
-      [
-        [15, -11],
-        [31, 0],
-        [15, 11],
-      ],
-      red,
-      ink,
-      2
-    )
-    oval(c, 0, 0, 18, 18, glass, red, 2)
-    box(c, -12, -6, 24, 12, 6, paper)
-    box(c, -2, -6, 13, 12, 5, '#7893a5')
-    c.restore()
+  if (signal && !compact) {
+    const scale = clamp((signal.steps * tile - 60) / 128, 0.65, 1)
+    soundWave(c, x, y, signal.angle, signal.strength, signal.beat, scale)
   }
   const action = run.action
   if (action && action.type !== 'search') {
@@ -224,7 +217,7 @@ function cue(ui: UI, app: Session, screen: Screen) {
       gnaw: '咔嚓咔嚓', burrow: '钻进去', eat: '吃东西', timer: '拧钟', marble: '放玻璃珠', extract: '钻洞中',
     }[action.type]
     const px = clamp(x, edge + 83, width - edge - 83)
-    const below = action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
+    const below = signal ? Math.sin(signal.angle) < 0 : action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
     const py = below ? y + 53 : y - 105
     box(c, px - 77, py, 154, 46, 14, glass)
     text(c, `${label}  ${((action.duration - action.elapsed) / hz).toFixed(1)}秒`, px, py + 15, 16, paper)
@@ -407,6 +400,7 @@ export function fullMap(ui: UI, app: Session) {
   for (const cover of map.cover) rect(cover.rect, '#512e33')
   for (const s of map.sites) if (s.solid) rect(s.solid, '#663f36')
   drawFog(c, run, 1)
+  drawScent(c, run, 1)
   for (let y = 3; y < map.bounds[3]; y += 5) {
     for (let x = 3; x < map.bounds[2]; x += 5) {
       if (!known(run, [x, y])) oval(c, x, y, 0.18, 0.18, '#ffffff30')

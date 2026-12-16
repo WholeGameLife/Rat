@@ -89,7 +89,7 @@ function draw() {
   if (app.toast && app.time < app.toastUntil) {
     if (app.panel === 'bag') {
       const x = -left + edge + 18
-      const y = 191 - top
+      const y = 235 - top
       const first = app.toast.slice(0, 12)
       const second = app.toast.slice(12)
       box(c, x, y, 218, second ? 67 : 42, 15, dark, '#fbba67', 2)

@@ -26,11 +26,13 @@ import { migrateHouse } from './legacyHouse'
 import type { Container, Outcome, Profile, Receipt, Run } from './model'
 import { explore, restoreTrail } from './perception'
 import { bags, restoreLayout, type BagId } from './pocket'
+import { sensorSlots, validTier, type SensorSlot } from './sensors'
 
 export function fresh(): Profile {
   return {
     schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, quest: 0, upgrades: [],
     bag: 'cloth', ownedBags: ['cloth'],
+    sensors: { scent: 0, sound: 0 }, ownedSensors: { scent: [0], sound: [0] },
   }
 }
 
@@ -111,6 +113,8 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     stamina: mouse.stamina.max * unit,
     satiety: set['mouse.satiety.start'] * unit,
     bag: profile.bag,
+    sensors: { ...profile.sensors },
+    scentTrail: [],
     layout: {},
     regenDelay: frames(set['mouse.stamina.regenDelaySec']),
     sinceSprint: 0,
@@ -128,6 +132,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     owner: {
       pos: center(owner.patrol[start]),
       facing: center(owner.facingOnStart),
+      moving: false,
       mode: 'patrol',
       waypoint: start,
       target: center(owner.patrol[start]),
@@ -153,6 +158,9 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
 
 export function restoreRun(run: Run) {
   delete run.action
+  run.sensors ??= { scent: 0, sound: 0 }
+  run.owner.moving ??= false
+  run.scentTrail ??= []
   if (run.version !== config.designVersion && (run.version === '0.2' || run.version === '0.3')) {
     const draws = drawLoot(run.seed, run.id)
     for (const site of map.sites) run.containers[site.id] ??= draws.containers[site.id]
@@ -177,6 +185,16 @@ export function restoreProfile(profile: Profile) {
   }
   profile.ownedBags = [...owned]
   if (!owned.has(profile.bag)) profile.bag = patched ? 'patch' : 'cloth'
+  profile.sensors ??= { scent: 0, sound: 0 }
+  profile.ownedSensors ??= { scent: [0], sound: [0] }
+  for (const slot of sensorSlots) {
+    const saved = profile.ownedSensors[slot]
+    const unlocked = new Set([0, ...(Array.isArray(saved) ? saved.filter(validTier) : [])])
+    profile.ownedSensors[slot] = [...unlocked]
+    if (!unlocked.has(profile.sensors[slot])) profile.sensors[slot] = 0
+    const active = profile.run?.sensors
+    if (active && !unlocked.has(active[slot])) active[slot] = profile.sensors[slot]
+  }
   if (profile.run) {
     const current = profile.run.bag
     // The temporary travel bag lent to an oversized legacy pocket survives a second load.
@@ -198,10 +216,23 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
   const input = config.slice[start]
   const profile = fresh()
   profile.quest = quests.findIndex(q => q.id === input.activeQuestId)
+  if (start === 'sensors') {
+    const red = config.sensors.tiers.length - 1
+    for (const slot of sensorSlots) {
+      profile.ownedSensors[slot].push(red)
+      profile.sensors[slot] = red
+    }
+  }
   const run = depart(profile, input.seed)
   run.start = start
   run.pos = center(input.at)
   run.frame = frames(input.elapsedSec)
+  if (start === 'sensors') {
+    run.owner.waypoint = (run.owner.waypoint + 1) % owner.patrol.length
+    run.owner.target = center(owner.patrol[run.owner.waypoint])
+    explore(run)
+    return profile
+  }
   if (start === 'sofa') {
     restoreTrail(run)
     return profile
@@ -297,6 +328,17 @@ export function equipBag(profile: Profile, id: BagId) {
     profile.ownedBags.push(id)
   }
   profile.bag = id
+  return true
+}
+
+export function equipSensor(profile: Profile, slot: SensorSlot, tier: number) {
+  if (profile.run || !sensorSlots.includes(slot) || !validTier(tier)) return false
+  const owned = profile.ownedSensors[slot]
+  if (!owned.includes(tier)) {
+    if (!spend(profile, {}, config.sensors.tiers[tier].price)) return false
+    owned.push(tier)
+  }
+  profile.sensors[slot] = tier
   return true
 }
 

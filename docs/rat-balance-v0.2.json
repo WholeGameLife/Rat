@@ -72,7 +72,6 @@
     "searchSecondsByRarity": [0.8, 1.4, 2.5, 4],
     "collectionMode": "firstExtract",
     "hungerFirstNoise": "atZero",
-    "ownerAwarenessCueSteps": 12,
     "interactNeedsLineOfSight": true,
     "exitAllowedOwnerStates": [
       "patrol",
@@ -119,7 +118,6 @@
       }
     ],
     "lowFoodFlashAt": 20,
-    "ownerCueMetric": "walkableGrid4",
     "chaseCancelsPanel": true,
     "questProtectBulkSale": true,
     "numericUnitsPerPoint": 300,
@@ -131,6 +129,18 @@
     },
     "recordMode": "highestExtractedSiteLootValue",
     "recordExcludeCarriedIn": true
+  },
+  "sensors": {
+    "metersPerStep": 1,
+    "strideSteps": 0.72,
+    "tiers": [
+      { "name": "白色", "scentSec": 3,  "soundMeters": 5,  "price": 0 },
+      { "name": "绿色", "scentSec": 5,  "soundMeters": 7,  "price": 15 },
+      { "name": "蓝色", "scentSec": 7,  "soundMeters": 9,  "price": 30 },
+      { "name": "紫色", "scentSec": 9,  "soundMeters": 11, "price": 55 },
+      { "name": "金色", "scentSec": 12, "soundMeters": 13, "price": 85 },
+      { "name": "红色", "scentSec": 15, "soundMeters": 15, "price": 120 }
+    ]
   },
   "mouse": {
     "speed": {
@@ -1073,6 +1083,13 @@
   ],
   "slice": {
     "name": "场景试玩",
+    "sensors": {
+      "at": [67, 12],
+      "seed": 37,
+      "activeQuestId": "Q3",
+      "elapsedSec": 0,
+      "slots": []
+    },
     "sofa": {
       "at": [10, 9],
       "seed": 37,

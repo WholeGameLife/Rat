@@ -18,6 +18,7 @@ import {
 } from '../core/config'
 import { bagOf, bags, cellCount, dimensions, usedCells } from '../core/pocket'
 import { missing } from '../core/profile'
+import { gearPanel, gearSlots } from './gear'
 import {
   box,
   coin,
@@ -161,6 +162,7 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
   if (app.carry)
     text(c, `带入${items[app.carry].name}  ·  ${itemSize(app.carry)}`, 245, 348, 16, paper, 'center', ink, 4)
   if (!preview) {
+    gearSlots(ui, app, right, top)
     for (const [i, name] of ['仓库', '图鉴', '升级'].entries()) {
       const a = 118 + i * 127
       box(c, a - 54, 464, 108, 44, 20, '#49252ce6', '#cd824a', 2.5)
@@ -397,10 +399,16 @@ export function homePanel(ui: UI, app: Session) {
   if (app.panel === 'album' || app.panel === 'stash') return inventory(ui, app)
   if (app.panel === 'upgrades') return workshop(ui, app)
   if (app.panel === 'shop') return shop(ui, app, close)
+  if (app.panel === 'gear') {
+    ui.sheet(71, 41, 818, 448, '外带装备', close)
+    coins(c, app.profile.coins, 101, 68)
+    return gearPanel(ui, app)
+  }
   if (app.panel === 'guide') {
     ui.sheet(134, 53, 692, 430, '出洞指南', close)
     const list = [
-      '左手轻推蹑行，按住冲刺加速。小心拖鞋靠近。',
+      '左手轻推蹑行，按住冲刺加速。',
+      '绿色脚印显示主人走过的路线，音纹指向他的脚步声。',
       '灰格标出物品大小。越稀有，翻找越久，揭晓后就能拿。',
       `物品按尺寸占格。负重达到 ${rules.heavyFromSlots} 会减速，换大口袋能多装。`,
       '钻进沙发或枕垫躲藏。靠近门牙标记能咬出双向鼠道。',
@@ -409,8 +417,8 @@ export function homePanel(ui: UI, app: Session) {
       `按住时钟看地图。长按回家，A 不限重，B 窄缝限重 ${gapLimit}。`,
     ]
     list.forEach((s, i) => {
-      paw(c, 185, 126 + 43 * i, 0.8, '#a34a29')
-      text(c, s, 213, 126 + 43 * i, 19, ink, 'left', '', 0, 580)
+      paw(c, 185, 121 + 39 * i, 0.8, '#a34a29')
+      text(c, s, 213, 121 + 39 * i, 19, ink, 'left', '', 0, 580)
     })
     if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   F 快翻   Q 钻入   R 咬   B 口袋   M 地图', 480, 438, 16, '#964a29')
     else text(c, '在鼠窝点选心愿，查看材料的常见位置。', 480, 438, 17, '#91432b')
@@ -418,14 +426,14 @@ export function homePanel(ui: UI, app: Session) {
   if (__DEBUG__ && app.panel === 'debug') {
     ui.sheet(108, 91, 744, 352, config.slice.name, close)
     text(c, '使用临时仓库，每次重玩都会重置。', 480, 166, 19, ink)
-    const labels = ['墙洞出发', '点心柜', '厨房窄缝', '宝贝匣', '沙发坐垫']
+    const labels = ['墙洞出发', '点心柜', '厨房窄缝', '宝贝匣', '沙发坐垫', '红装试玩']
     scenarios.forEach((start, i) => {
-      const x = 133 + 141 * i
-      const color = start === 'treasure' || start === 'sofa' ? 'gold' : 'green'
-      ui.button(x, 205, 130, 58, labels[i], () => app.launch(start), color, 21)
+      const x = 133 + 117 * i
+      const color = start === 'sensors' ? 'red' : start === 'treasure' || start === 'sofa' ? 'gold' : 'green'
+      ui.button(x, 205, 108, 58, labels[i], () => app.launch(start), color, 20)
       const data = config.slice[start]
       const load = data.slots.reduce((n, kind) => n + items[kind as ItemId].slots, 0)
-      text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 65, 295, 16, ink)
+      text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 54, 295, 15, ink, 'center', '', 0, 106)
     })
     text(c, '宝贝匣可逐件翻找，沙发坐垫可钻入藏身、咬通穿行。', 480, 349, 17, '#924c32')
     text(c, `厨房窄缝限重 ${gapLimit}，负重 ${rules.heavyFromSlots} 起会减速。`, 480, 388, 17, '#924c32')
