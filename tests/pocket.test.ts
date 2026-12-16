@@ -56,6 +56,39 @@ test('拖动已揭晓物品时搜索完成，仍保留选择和拖动状态', t 
   assert.equal(app.drag, drag)
 })
 
+test('手动开包不列出脚边物品，满包拾取只选中指定物品并允许换入', t => {
+  const app = searchCushion(t)
+  app.closeBag()
+  const run = app.run
+  for (let i = 0; i < 4; i++) {
+    const block = { id: `block-${i}`, kind: 'block' } as const
+    run.layout[block.id] = firstFit(run, block)!
+    run.pocket.push(block)
+  }
+  const other = { id: 'other', kind: 'oat' } as const
+  const chosen = { id: 'chosen', kind: 'berry' } as const
+  run.ground.push({ item: other, pos: run.pos }, { item: chosen, pos: run.pos })
+  app.toggleBag()
+  assert.equal(app.site, undefined)
+  assert.deepEqual(app.loot, [])
+  assert.equal(app.bagSelection, undefined)
+  app.closeBag()
+
+  app.focus = chosen.id
+  app.interact()
+  assert.equal(app.panel, 'bag')
+  assert.deepEqual(app.loot, [])
+  assert.equal(app.bagSelection, chosen)
+  const outgoing = run.pocket[0]
+  app.placeItem(chosen, run.layout[outgoing.id])
+  assert.ok(app.prompt)
+  app.prompt.confirm()
+  assert.ok(run.pocket.includes(chosen))
+  assert.ok(run.ground.some(g => g.item === outgoing))
+  assert.ok(run.ground.some(g => g.item === other))
+  assert.equal(app.bagSelection, undefined)
+})
+
 test('口袋首次购买扣款，重复换装免费，拼布口袋需要升级，出洞后禁止换装', () => {
   const p = fresh()
   assert.equal(p.bag, 'cloth')

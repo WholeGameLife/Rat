@@ -17,7 +17,7 @@ function pin(c: Ctx, x: number, y: number, n: number, checked: boolean) {
   c.restore()
 }
 
-// The same numbers identify a spot in the room, on the map and in the backpack.
+// Match the numbers on the map to the markers in each room.
 export function missionCard(c: Ctx, mission: Mission, x: number, y: number, width: number) {
   const { progress, goal } = missionSummary(mission)
   const complete = progress === goal

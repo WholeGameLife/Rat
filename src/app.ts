@@ -94,14 +94,16 @@ export class Session {
     return list.find(target => target.id === this.focus) ?? list[0]
   }
   get loot() {
-    const run = this.run
-    if (this.site) return foundLoot(run.containers[this.site])
-    const terrain = mouseTerrain(run)
-    return run.ground.filter(g => within(run.pos, g.pos, terrain)).map(g => g.item)
+    return this.site ? foundLoot(this.run.containers[this.site]) : []
   }
   get bagSelection() {
     if (!this.picked) return
-    return this.run.pocket.find(i => i.id === this.picked) ?? this.loot.find(i => i.id === this.picked)
+    const run = this.run
+    const packed = run.pocket.find(i => i.id === this.picked)
+    if (packed) return packed
+    if (this.site) return this.loot.find(i => i.id === this.picked)
+    // A full-bag pickup selects just the item the player tried to take.
+    return run.ground.find(g => g.item.id === this.picked && within(run.pos, g.pos, mouseTerrain(run)))?.item
   }
 
   notify(message: string) {
@@ -320,7 +322,7 @@ export class Session {
     if (!at) {
       if (this.panel !== 'bag') this.toggleBag()
       this.selectItem(item)
-      return this.notify('空位不够，挪动或换出物品吧')
+      return this.notify(site ? '空位不够，挪动或换出物品吧' : '空位不够，拖动左侧物品图标交换')
     }
     if (!insideBag(run.bag, item.kind, at)) return this.notify('物品要完整放在口袋内')
     const outgoing = overlaps(run, item, at)
