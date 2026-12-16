@@ -1,4 +1,5 @@
 import { config } from '../core/config'
+import { isMapId } from '../core/level'
 import type { Profile } from '../core/model'
 import { fresh, restoreProfile } from '../core/profile'
 
@@ -29,7 +30,8 @@ function decode(raw: string): Snapshot | undefined {
   const snapshot: Snapshot = JSON.parse(payload)
   const p = snapshot.profile
   if (!Number.isInteger(snapshot.revision) || p.schema !== config.save.schemaVersion) return
-  if (p.run && ![config.designVersion, '0.2', '0.3'].includes(p.run.version)) return
+  if (p.run && ![config.designVersion, '0.2', '0.3', '0.4'].includes(p.run.version)) return
+  if (p.run?.version === config.designVersion && !isMapId(p.run.mapId)) return
   return snapshot
 }
 

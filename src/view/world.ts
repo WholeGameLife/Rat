@@ -1,15 +1,17 @@
-import { map, owner, rules, slots, type Point, type Site, type Vec } from '../core/config'
-import { distance, ray, shelter } from '../core/grid'
+import { owner, rules, slots, type Point, type Site, type Vec } from '../core/config'
+import { distance, floorFor, ray, shelter } from '../core/grid'
+import { levelOf, type Level } from '../core/level'
 import { missionPickup } from '../core/missions'
-import type { Run, Sound } from '../core/model'
+import { watchers, type Owner, type Run, type Sound } from '../core/model'
 import { alertness } from '../core/owner'
 import { canSee } from '../core/perception'
 import { nearPassage } from '../core/sim'
 import { drawFog } from './fog'
 import { drawCabinet, drawTable, drawUpholstery } from './furnishings'
 import { missionInRoom } from './missions'
-import { drawCover, drawPassages } from './scenery'
+import { drawCover, drawGates, drawPassages, luggage, serviceDesk } from './scenery'
 import { drawScent } from './signals'
+import { drawDistricts } from './wayfinding'
 import {
   box,
   finish,
@@ -34,10 +36,10 @@ import {
 export const tile = 960 / rules.viewSteps[0]
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 export type Ripple = Sound & { start: number }
-export function camera(pos: Point, w: number, h: number, edge: number): Vec {
+export function camera(pos: Point, w: number, h: number, edge: number, run: Run): Vec {
   // Ease away from the centre near the walls, keeping the mouse clear of both sets of controls.
   const [x, y] = pos
-  const [, , right, bottom] = map.bounds
+  const [, , right, bottom] = levelOf(run).bounds
   const fromLeft = edge + 260 + (x - 1) * tile * 0.43
   const fromRight = edge + 345 + (right - x - 1) * tile * 0.43
   const fromTop = 135 + (y - 1) * tile * 0.3
@@ -135,25 +137,37 @@ function floor(c: Ctx, id: string, rect: Point, left: number, top: number, right
   c.restore()
 }
 
-function wall(c: Ctx, rect: Point) {
+const wallColors = {
+  home01: ['#6b3530', '#995335', '#4b2530', '#e4a055', '#522732', '#e9a352'],
+  hotel: ['#59263d', '#863a46', '#361f35', '#ffd188', '#542135', '#ffd775'],
+  metro: ['#26394c', '#465b6a', '#1a293e', '#8cdfcf', '#253a51', '#d8e3b6'],
+}
+
+function wall(c: Ctx, rect: Point, id: Level['id']) {
   const [x, y, a, b] = rect
   const w = (a - x + 1) * tile
   const h = (b - y + 1) * tile
+  const [shade, base, trim, light, seam, bolt] = wallColors[id]
   local(c, (x - 0.5) * tile, (y - 0.5) * tile)
   box(c, 0, 8, w, h, 5, '#31182c55')
-  box(c, 0, 0, w, h, 5, '#6b3530', '#321d2d', 3)
-  box(c, 1, -5, w - 2, h - 5, 5, '#995335', '#4b2530', 3)
-  stroke(c, '#e4a055', 3, [4, 0], [w - 5, 0])
+  box(c, 0, 0, w, h, 5, shade, '#321d2d', 3)
+  box(c, 1, -5, w - 2, h - 5, 5, base, trim, 3)
+  stroke(c, light, 3, [4, 0], [w - 5, 0])
   const vertical = h > w
+  if (id !== 'home01') {
+    const stripe = id === 'metro' ? '#edac44' : '#e4a064'
+    if (vertical) stroke(c, stripe, 6, [w - 10, 4], [w - 10, h - 15])
+    else stroke(c, stripe, 6, [4, h - 20], [w - 5, h - 20])
+  }
   for (let i = 53; i < (vertical ? h : w) - 15; i += 126) {
-    if (vertical) stroke(c, '#522732', 3, [1, i], [w - 1, i])
-    else stroke(c, '#522732', 3, [i, -4], [i, h - 1])
-    oval(c, vertical ? 9 : i + 8, vertical ? i + 8 : 6, 3, 3, '#e9a352', '#5c322b', 1.5)
+    if (vertical) stroke(c, seam, 3, [1, i], [w - 1, i])
+    else stroke(c, seam, 3, [i, -4], [i, h - 1])
+    oval(c, vertical ? 9 : i + 8, vertical ? i + 8 : 6, 3, 3, bolt, id === 'home01' ? '#5c322b' : trim, 1.5)
   }
   c.restore()
 }
 
-function furniture(c: Ctx, site: Site, open: boolean) {
+function furniture(c: Ctx, site: Site, open: boolean, map: Level) {
   if (!site.solid) {
     local(c, site.at[0] * tile, site.at[1] * tile)
     for (let i = 0; i < 5; i++) oval(c, i * 11 - 20, (i * 19) % 15, 5, 4, '#9c5837', '#583229')
@@ -168,10 +182,15 @@ function furniture(c: Ctx, site: Site, open: boolean) {
   const radius = soft ? 46 : 20
   box(c, -10, 3, w + 20, h + 18, radius, '#321b2c30')
   box(c, -4, 7, w + 8, h + 5, radius, '#321b2c55')
-  if (soft) {
+  const locker = ['U3', 'U4', 'U5'].includes(site.id)
+  if (site.id === 'BG2' || site.id === 'U2' || site.id === 'H7') {
+    luggage(c, w, h, site.id === 'BG2', open)
+  } else if (locker || site.id === 'LG3' || (map.id === 'metro' && (site.pool === 'cabinet' || site.id === 'W1'))) {
+    serviceDesk(c, w, h, site, open, locker)
+  } else if (soft) {
     drawUpholstery(c, w, h, site.id === 'L1', open)
   } else if (site.pool === 'tray') {
-    drawTable(c, w, h, site.id === 'D1')
+    drawTable(c, w, h, site.id === 'D1' || site.id === 'BN1')
   } else if (site.pool === 'basket' || site.pool === 'grain') {
     const grain = site.pool === 'grain'
     box(c, 0, 0, w, h, 25, '#c08449', ink, 4)
@@ -207,7 +226,7 @@ function mouseSprite(c: Ctx, run: Run, t: number) {
   const bounce = Math.sin(cycle)
   const burrow = action?.type === 'burrow'
   const busy = action && action.type !== 'extract'
-  const hole = shelter(run.pos)
+  const hole = shelter(run.pos, run)
   const near = burrow || biting ? nearPassage(run) : undefined
   const end = near && !hole ? (burrow ? near.p.tunnel[0] : near.mouth) : run.pos
   const blend = burrow ? action.elapsed / action.duration : biting ? Math.min(1, action.elapsed / 9) : 0
@@ -264,8 +283,9 @@ function mouseSprite(c: Ctx, run: Run, t: number) {
   c.restore()
 }
 
-function slippers(c: Ctx, run: Run, t: number) {
-  const o = run.owner
+function slippers(c: Ctx, run: Run, o: Owner, t: number) {
+  const map = levelOf(run)
+  const terrain = floorFor(run)
   const danger = o.mode === 'chase'
   const x = o.pos[0] * tile
   const y = o.pos[1] * tile
@@ -281,7 +301,7 @@ function slippers(c: Ctx, run: Run, t: number) {
     const a = angle - spread + (spread * 2 * i) / 100
     const dx = Math.cos(a)
     const dy = Math.sin(a)
-    const d = ray(o.pos, dx, dy, vision) * tile
+    const d = ray(o.pos, dx, dy, vision, terrain) * tile
     c.lineTo(x + d * dx, y + d * dy)
   }
   c.closePath()
@@ -290,10 +310,20 @@ function slippers(c: Ctx, run: Run, t: number) {
   oval(c, -7, 0, 56, 45, '#34183066')
   for (const side of [-1, 1]) {
     local(c, o.wait ? 0 : side * 14 * Math.sin(t * 7 * (1 + speedPercent / 100)), side * 19)
-    box(c, -40, -15, 79, 31, 15, '#eed2a5', ink, 3.5)
-    box(c, -5, -15, 44, 31, 12, speedPercent ? '#a13f39' : '#516071', ink, 3)
-    for (const a of [3, 12, 21]) stroke(c, speedPercent ? '#f1844b' : '#7d98a7', 4, [a, -12], [a + 3, 11])
-    oval(c, -17, 0, 19, 15, '#49505c', ink, 3)
+    if (map.id === 'home01') {
+      box(c, -40, -15, 79, 31, 15, '#eed2a5', ink, 3.5)
+      box(c, -5, -15, 44, 31, 12, speedPercent ? '#a13f39' : '#516071', ink, 3)
+      for (const a of [3, 12, 21]) stroke(c, speedPercent ? '#f1844b' : '#7d98a7', 4, [a, -12], [a + 3, 11])
+      oval(c, -17, 0, 19, 15, '#49505c', ink, 3)
+    } else {
+      const boot = map.id === 'metro'
+      box(c, -41, -16, 82, 33, 15, boot ? '#efa749' : '#a2634a', '#211b29', 3.5)
+      box(c, -39, -14, 78, 29, 14, danger ? '#a13f39' : boot ? '#2e475c' : '#452737', '#211b29', 2)
+      oval(c, -20, 0, 16, 13, boot ? '#597b8d' : '#92615b', '#211b29', 2.5)
+      stroke(c, boot ? '#ffc268' : '#ecad62', 4, [8, -11], [8, 11])
+      box(c, 3, -4, 10, 8, 2, gold, '#643135', 1.8)
+      stroke(c, '#ffffff9c', 3, [22, -9], [31, -9, 33, -3])
+    }
     c.restore()
   }
   c.restore()
@@ -301,7 +331,8 @@ function slippers(c: Ctx, run: Run, t: number) {
 }
 
 export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge: number, t: number, ripples: Ripple[]) {
-  const [ox, oy] = camera(run.pos, width, height, edge)
+  const map = levelOf(run)
+  const [ox, oy] = camera(run.pos, width, height, edge, run)
   box(c, 0, 0, width, height, 0, '#19192e')
   local(c, ox, oy)
   const right = width - ox
@@ -311,21 +342,24 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
   c.beginPath()
   c.rect(-tile / 2, -tile / 2, (w + 1) * tile, (h + 1) * tile)
   c.clip()
-  box(c, 0, 0, w * tile, h * tile, 0, '#a5724e')
-  for (const [key, room] of Object.entries(map.rooms)) floor(c, key, room.rect, -ox, -oy, right, bottom)
+  const view = [-ox, -oy, right, bottom]
+  if (map.id === 'home01') {
+    box(c, 0, 0, w * tile, h * tile, 0, '#a5724e')
+    for (const [key, room] of Object.entries(map.rooms)) floor(c, key, room.rect, -ox, -oy, right, bottom)
+  } else drawDistricts(c, run, tile, view)
   for (const rect of [[0, 0, w, 0], [0, h, w, h], [0, 0, 0, h], [w, 0, w, h], ...map.walls]) {
     const [x, y, a, b] = rect
     if (x * tile > right + tile || y * tile > bottom + tile || a * tile < -ox - tile || b * tile < -oy - tile) continue
-    wall(c, rect)
+    wall(c, rect, map.id)
   }
-  drawCover(c, tile, -ox, -oy, right, bottom)
+  drawCover(c, map, tile, view)
   for (const s of map.sites) {
     // A long sofa can fill the viewport even when the search marker is off screen.
     const [x, y, a = x, b = y] = s.solid ?? s.at
     if (x * tile > right + tile || y * tile > bottom + tile || a * tile < -ox - tile || b * tile < -oy - tile) continue
-    furniture(c, s, run.containers[s.id]?.opened)
+    furniture(c, s, run.containers[s.id]?.opened, map)
   }
-  drawPassages(c, run, tile, t)
+  drawPassages(c, run, tile, t, view)
   drawScent(c, run, tile)
   for (const exit of map.exits) {
     if (!canSee(run, exit.at)) continue
@@ -391,8 +425,9 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
     oval(c, ripple.pos[0] * tile, ripple.pos[1] * tile, r, r, '', '#fff4ab', 3)
     c.globalAlpha = 1
   }
-  if (canSee(run, run.owner.pos)) slippers(c, run, t)
+  for (const o of watchers(run)) if (canSee(run, o.pos)) slippers(c, run, o, t)
   drawFog(c, run, tile)
+  drawGates(c, run, tile)
   c.restore()
   mouseSprite(c, run, t)
   c.restore()

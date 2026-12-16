@@ -1,85 +1,120 @@
-import { map, rules, type Point, type Vec } from './config'
+import { rules, type Point, type Vec } from './config'
+import { gateCell, house, levelOf, type Gate, type Level } from './level'
 import type { Run } from './model'
 
-const [left, top, right, bottom] = map.bounds
-const width = right + 1
-const cells = width * (bottom + 1)
-const solid: Uint8Array = new Uint8Array(cells)
 export const directions: Vec[] = [
   [0, -1],
   [1, 0],
   [0, 1],
   [-1, 0],
 ]
-const neighbors = directions.map(([dx, dy]) => dy * width + dx)
 export const center = ([x, y]: Point): Vec => [Math.round(x), Math.round(y)]
 export const same = (a: Point, b: Point) => a[0] === b[0] && a[1] === b[1]
 export const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
-export const index = ([x, y]: Point) => Math.round(y) * width + Math.round(x)
-export const emptyExploration = (): number[] => new Array(Math.ceil(cells / 32)).fill(0)
+export const index = ([x, y]: Point, terrain = solid) => Math.round(y) * terrain.width + Math.round(x)
+export const emptyExploration = (terrain = solid): number[] => new Array(Math.ceil(terrain.tiles.length / 32)).fill(0)
 export const exploredCell = (explored: number[], i: number) => !!(explored[i >>> 5] & (1 << (i & 31)))
-const coords = (i: number): Vec => [i % width, Math.floor(i / width)]
 export const blocked = (x: number, y: number, terrain = solid) =>
-  x <= left || y <= top || x >= right || y >= bottom || !!terrain[y * width + x]
-
-// Non-zero cells block movement. Distinct values let lighting follow the top of one piece of furniture.
-let surface = 0
-function fill([x1, y1, x2, y2]: Point) {
-  const id = ++surface
-  for (let y = y1; y <= y2; y++) solid.fill(id, y * width + x1, y * width + x2 + 1)
-}
-fill([left, top, right, top])
-fill([left, bottom, right, bottom])
-fill([left, top, left, bottom])
-fill([right, top, right, bottom])
-map.walls.forEach(fill)
-for (const cover of map.cover) fill(cover.rect)
-for (const site of map.sites) if (site.solid) fill(site.solid)
+  x <= 0 || y <= 0 || x >= terrain.width - 1 || y >= terrain.height - 1 || !!terrain.tiles[y * terrain.width + x]
 
 export function sameSurface(x: number, y: number, hitX: number, hitY: number, terrain = solid) {
-  const id = terrain[y * width + x]
-  return id !== 0 && id === terrain[Math.round(hitY) * width + Math.round(hitX)]
+  const { tiles, width } = terrain
+  const id = tiles[y * width + x]
+  return id !== 0 && id === tiles[Math.round(hitY) * width + Math.round(hitX)]
 }
 
-export const passages = map.passages.map(p => {
+function passage(p: Level['passages'][number]) {
   const dx = Math.sign(p.b[0] - p.a[0])
   const dy = Math.sign(p.b[1] - p.a[1])
   const tunnel: Vec[] = []
   for (let i = 1; i < distance(p.a, p.b); i++) tunnel.push([p.a[0] + i * dx, p.a[1] + i * dy])
   const cost = rules.gnaw[p.material as keyof typeof rules.gnaw]
   return { ...p, ...cost, tunnel, soft: p.material === 'fabric' }
-})
-export type Passage = (typeof passages)[number]
-const inside = new Map<number, Passage>()
-for (const p of passages) for (const cell of p.tunnel) inside.set(index(cell), p)
-export const shelter = (pos: Point) => inside.get(index(pos))
+}
+export type Passage = ReturnType<typeof passage>
 
-// Owner navigation and sight always use the intact house. Each run owns its mouse-sized openings.
-const mouseFloors = new WeakMap<Run, { count: number; terrain: Uint8Array }>()
+// Keep dimensions with the tiles. A preview or a second run never changes the active run's stride.
+function makeFloor(map: Level) {
+  const [left, top, right, bottom] = map.bounds
+  const width = right + 1
+  const height = bottom + 1
+  const cells = width * height
+  const tiles = new Uint16Array(cells)
+  let surface = 0
+  function fill([x1, y1, x2, y2]: Point) {
+    const id = ++surface
+    for (let y = y1; y <= y2; y++) tiles.fill(id, y * width + x1, y * width + x2 + 1)
+  }
+  fill([left, top, right, top])
+  fill([left, bottom, right, bottom])
+  fill([left, top, left, bottom])
+  fill([right, top, right, bottom])
+  map.walls.forEach(fill)
+  for (const cover of map.cover) fill(cover.rect)
+  for (const site of map.sites) if (site.solid) fill(site.solid)
+  const passages = map.passages.map(passage)
+  const inside = new Map<number, Passage | Gate>()
+  for (const p of passages) for (const [x, y] of p.tunnel) inside.set(y * width + x, p)
+  for (const gate of map.gates) {
+    const [x, y] = gateCell(gate)
+    inside.set(y * width + x, gate)
+  }
+  // Path and hearing searches are synchronous. The two floors can share scratch buffers.
+  const neighbors = directions.map(([dx, dy]) => dy * width + dx)
+  const queue = new Int32Array(cells)
+  const prev = new Int32Array(cells)
+  const cost = new Int32Array(cells)
+  return { tiles, width, height, passages, inside, neighbors, queue, prev, cost }
+}
+
+export type Terrain = ReturnType<typeof makeFloor>
+const floors = new Map<Level, Terrain>()
+export function floorOf(map: Level) {
+  let floor = floors.get(map)
+  if (!floor) {
+    floor = makeFloor(map)
+    floors.set(map, floor)
+  }
+  return floor
+}
+const solid = floorOf(house)
+export const floorFor = (run: Run) => floorOf(levelOf(run))
+export const passages = solid.passages
+export const passagesFor = (run: Run) => floorFor(run).passages
+export function shelter(pos: Point, run?: Run) {
+  const floor = run ? floorFor(run) : solid
+  return floor.inside.get(index(pos, floor))
+}
+
+// Patrols use the intact floor. Chewed holes and card-operated hatches are mouse-sized.
+const mouseFloors = new WeakMap<Run, { count: number; terrain: Terrain }>()
 export function mouseTerrain(run: Run) {
   const cached = mouseFloors.get(run)
-  if (cached?.count === run.breaches.length) return cached.terrain
-  const terrain = solid.slice()
-  for (const p of passages) {
-    if (p.soft) terrain[index(p.tunnel[0])] = 0
-    if (run.breaches.includes(p.id)) for (const point of p.tunnel) terrain[index(point)] = 0
+  const count = run.breaches.length + run.openGates.length
+  if (cached?.count === count) return cached.terrain
+  const floor = floorFor(run)
+  const tiles = floor.tiles.slice()
+  for (const p of floor.passages) {
+    if (p.soft) tiles[index(p.tunnel[0], floor)] = 0
+    if (run.breaches.includes(p.id)) for (const point of p.tunnel) tiles[index(point, floor)] = 0
   }
-  mouseFloors.set(run, { count: run.breaches.length, terrain })
+  for (const gate of levelOf(run).gates) {
+    if (run.openGates.includes(gate.id)) tiles[index(gateCell(gate), floor)] = 0
+  }
+  const terrain = { ...floor, tiles }
+  mouseFloors.set(run, { count, terrain })
   return terrain
 }
 
-export function roomAt([x, y]: Point) {
+export function roomAt([x, y]: Point, map = house) {
   return Object.values(map.rooms).find(({ rect: [l, t, r, b] }) => x >= l && x <= r && y >= t && y <= b)
 }
 
-// A single scratch queue serves path, hearing and travel-time queries. No search state goes into saves.
-const queue = new Int16Array(cells)
-const prev = new Int16Array(cells)
-const cost = new Int16Array(cells)
 function find(from: Point, to: Point, explored?: number[], terrain = solid): number {
-  const start = index(from)
-  const end = index(to)
-  if (terrain[start] || terrain[end]) return Infinity
+  const { tiles, queue, prev, cost, neighbors } = terrain
+  const start = index(from, terrain)
+  const end = index(to, terrain)
+  if (tiles[start] !== 0 || tiles[end] !== 0) return Infinity
   if (explored && (!exploredCell(explored, start) || !exploredCell(explored, end))) return Infinity
   let head = 0
   let tail = 0
@@ -92,7 +127,7 @@ function find(from: Point, to: Point, explored?: number[], terrain = solid): num
     if (here === end) return cost[here]
     for (const offset of neighbors) {
       const next = here + offset
-      if (terrain[next] || prev[next] !== -1) continue
+      if (tiles[next] || prev[next] !== -1) continue
       if (explored && !exploredCell(explored, next)) continue
       prev[next] = here
       cost[next] = cost[here] + 1
@@ -105,8 +140,34 @@ function find(from: Point, to: Point, explored?: number[], terrain = solid): num
 export function path(from: Point, to: Point, explored?: number[], terrain = solid) {
   const result: Vec[] = []
   if (!Number.isFinite(find(from, to, explored, terrain))) return result
-  for (let i = index(to); i !== index(from); i = prev[i]) result.push(coords(i))
+  const { width, prev } = terrain
+  const start = index(from, terrain)
+  for (let i = index(to, terrain); i !== start; i = prev[i]) result.push([i % width, Math.floor(i / width)])
   return result.reverse()
+}
+
+// Public routes only visit vault entrances. A shortcut stop crosses its hatch from a to b.
+export function traceRoute(map: Level, route: Level['routes'][number]) {
+  const floor = floorOf(map)
+  const anchors = new Map([...map.exits, ...map.sites].map(s => [s.id, s.at]))
+  for (const gate of map.gates) anchors.set(gate.id, gate.a)
+  const stops = route.stops.map(id => anchors.get(id)!)
+  const cells = [center(stops[0])]
+  let shortcut: { id: string; saved: number } | undefined
+  for (let i = 1; i < stops.length; i++) {
+    const from = cells[cells.length - 1]
+    const leg = path(from, stops[i], undefined, floor)
+    cells.push(...leg)
+    const gate = map.gates.find(g => g.kind === 'shortcut' && g.id === route.stops[i])
+    if (gate) {
+      cells.push(gateCell(gate), center(gate.b))
+      const next = stops[i + 1]
+      const detour = steps(from, next, undefined, floor)
+      const direct = leg.length + 2 + steps(gate.b, next, undefined, floor)
+      shortcut = { id: gate.id, saved: detour - direct }
+    }
+  }
+  return { name: route.name, cells, stops: stops.slice(1, -1), shortcut }
 }
 
 // The player is always on an edge or a cell centre. Consider both ends of an unfinished step.

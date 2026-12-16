@@ -1,5 +1,6 @@
 import type { Counts, Item, Point, Start, Vec } from './config'
 import type { LootGrid } from './lootGrid'
+import type { MapId } from './level'
 import type { Mission, MissionSummary } from './missions'
 import type { BagId, Placement } from './pocket'
 import type { SensorSlot, SensorLoadout, ScentMark } from './sensors'
@@ -31,7 +32,7 @@ export interface Owner {
 export type PocketCommand =
   | { type: 'take'; id: string; site?: string; at?: Placement; exchange?: string[] }
   | { type: 'moveItem'; id: string; at: Placement }
-  | { type: 'drop'; id: string }
+  | { type: 'drop'; id: string; site?: string }
 
 export type Command =
   | PocketCommand
@@ -40,7 +41,7 @@ export type Command =
   | { type: 'abandon' }
 
 export type Action = {
-  type: 'search' | 'extract' | 'timer' | 'gnaw' | 'burrow'
+  type: 'search' | 'extract' | 'timer' | 'gnaw' | 'burrow' | 'unlock'
   id: string
   duration: number
   elapsed: number
@@ -54,11 +55,14 @@ export type Container = {
   search?: { order: string[]; done: number; tiers?: number[] }
 }
 export type Ground = { pos: Vec; item: Item }
-export type Target = { type: 'extract' | 'timer' | 'pickup' | 'search'; id: string; pos: Point }
+export type Target = { type: 'extract' | 'timer' | 'pickup' | 'search' | 'unlock'; id: string; pos: Point }
 export type Outcome = 'caught' | 'timeout' | 'extracted' | 'abandoned'
 
 export interface Run {
   id: number
+  mapId: MapId
+  cards: string[]
+  openGates: string[]
   version: string
   start: Start
   seed: number
@@ -87,14 +91,18 @@ export interface Run {
   usedTimers: string[]
   timers: string[]
   owner: Owner
+  guards: Owner[]
   pending: (Sound & { due: number })[]
   action?: Action
-  quest: number
   route: string[]
 }
 
+export const watchers = (run: Run) => [run.owner, ...run.guards]
+export const chased = (run: Run) => watchers(run).some(o => o.mode === 'chase')
+
 export type Receipt = {
   id: number
+  mapId: MapId
   outcome: Outcome
   exit?: string
   route: string[]
@@ -107,10 +115,11 @@ export type Receipt = {
 export interface Profile {
   schema: number
   serial: number
+  mapId: MapId
+  cards: string[]
   coins: number
   stash: Counts
   collection: Counts
-  quest: number
   upgrades: string[]
   bag: BagId
   ownedBags: BagId[]

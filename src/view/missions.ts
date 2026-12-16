@@ -1,5 +1,6 @@
-import { frames, hz, items, rules } from '../core/config'
+import { frames, hz, items, rules, type Point } from '../core/config'
 import { distance, roomAt } from '../core/grid'
+import { gateCell, levelOf, type Level } from '../core/level'
 import { missionSummary, type Mission } from '../core/missions'
 import type { Run } from '../core/model'
 import { canSee } from '../core/perception'
@@ -18,7 +19,7 @@ function pin(c: Ctx, x: number, y: number, n: number, checked: boolean) {
 }
 
 // Match the numbers on the map to the markers in each room.
-export function missionCard(c: Ctx, mission: Mission, x: number, y: number, width: number) {
+export function missionCard(c: Ctx, mission: Mission, x: number, y: number, width: number, map: Level) {
   const { progress, goal } = missionSummary(mission)
   const complete = progress === goal
   const find = mission.type === 'find'
@@ -35,7 +36,7 @@ export function missionCard(c: Ctx, mission: Mission, x: number, y: number, widt
     const checked = 'found' in point ? point.found : point.elapsed >= duration
     const color = checked ? mint : complete ? '#bba092' : paper
     pin(c, x + 26, cy, i + 1, checked)
-    text(c, roomAt(point.at)!.name, x + 50, cy, 16, color, 'left')
+    text(c, roomAt(point.at, map)!.name, x + 50, cy, 16, color, 'left')
     if ('kind' in point) {
       itemIcon(c, point.kind, right - 107, cy, 0.66)
       text(c, items[point.kind].name, right - 16, cy, 16, color, 'right')
@@ -48,18 +49,29 @@ export function missionCard(c: Ctx, mission: Mission, x: number, y: number, widt
 
 export function missionMarkers(c: Ctx, run: Run, scale: number) {
   const { mission } = run
+  const map = levelOf(run)
+  const anchors = [run.pos, ...map.exits.map(e => e.at), ...map.gates.map(gateCell)]
+  const pins: Point[] = []
   const { progress, goal } = missionSummary(mission)
   for (const [i, point] of mission.points.entries()) {
     const checked = 'found' in point ? point.found : point.elapsed >= duration
     if (progress === goal && !checked) continue
     const [x, y] = point.at
-    // Leave the player dot visible when standing on the marker.
+    // Offset the pin when a nearby exit, reader or player would disappear under it.
     local(c, x, y, 1 / scale)
-    const near = distance(run.pos, point.at) < 4
-    if (near) stroke(c, checked ? mint : gold, 2, [0, -10], [0, -19])
-    pin(c, 0, near ? -28 : 0, i + 1, checked)
+    const offsets = [[0, 0], [0, -30], [0, 30], [-34, 0], [34, 0]]
+    const [dx, dy] = offsets.find(([dx, dy]) => {
+      const pos = [x + dx / scale, y + dy / scale]
+      const [, , right, bottom] = map.bounds
+      return pos[0] > 0 && pos[0] < right && pos[1] > 0 && pos[1] < bottom &&
+        !anchors.some(p => distance(p, pos) * scale < 29) && !pins.some(p => distance(p, pos) * scale < 29)
+    }) ?? offsets[0]
+    pins.push([x + dx / scale, y + dy / scale])
+    if (dx || dy) stroke(c, checked ? mint : gold, 2, [0, 0], [dx, dy])
+    pin(c, dx, dy, i + 1, checked)
     c.restore()
   }
+  return pins
 }
 
 export function missionInRoom(c: Ctx, run: Run, tile: number, time: number) {

@@ -1,5 +1,6 @@
-import { map, rules, type Point } from '../core/config'
-import { distance, passages } from '../core/grid'
+import { rules, type Point, type Site } from '../core/config'
+import { distance, passagesFor } from '../core/grid'
+import { gateCell, levelOf, type Level } from '../core/level'
 import type { Run } from '../core/model'
 import { canSee } from '../core/perception'
 import { box, gold, gradient, ink, itemIcon, local, oval, paper, paw, shape, stroke, tau, text, type Ctx } from './paint'
@@ -72,7 +73,94 @@ function shelf(c: Ctx, w: number, h: number, style: string) {
   c.restore()
 }
 
-export function drawCover(c: Ctx, tile: number, left: number, top: number, right: number, bottom: number) {
+export function luggage(c: Ctx, w: number, h: number, red = false, open = false) {
+  const base = red ? '#a2383f' : '#365365'
+  const light = red ? '#e57753' : '#6fb3ba'
+  const band = red ? '#7b3544' : '#7b4b3e'
+  box(c, w / 2 - 33, -6, 66, 24, 10, band, ink, 3)
+  box(c, 0, 4, w, h - 4, 18, base, ink, 3)
+  box(c, 0, 0, w, h - 12, 18, open ? ink : gradient(c, 0, h, light, base), ink, 3)
+  box(c, 7, 7, w - 14, h - 26, 14, '', '#fff2b580', 2)
+  for (const x of [0.2 * w, 0.8 * w]) {
+    box(c, x - 9, 0, 18, h - 2, 4, band, ink, 2)
+    box(c, x - 13, h - 36, 26, 21, 5, gold, ink, 2)
+    box(c, x - 8, h - 31, 16, 11, 2, band, ink, 1.5)
+  }
+  local(c, w / 2, h * 0.43, Math.min(1.7, w / 140, h / 100), -0.19)
+  box(c, -26, -18, 52, 36, 4, paper, ink, 2)
+  paw(c, -8, 0, 0.84, '#b55941')
+  for (const y of [-8, -2, 4]) stroke(c, '#c28757', 2, [7, y], [18, y])
+  c.restore()
+}
+
+export function serviceDesk(c: Ctx, w: number, h: number, site: Site, open: boolean, locker: boolean) {
+  const hotel = site.id === 'LG3'
+  const trim = hotel || locker ? '#ffce73' : '#a6fae2'
+  const base = hotel ? '#763341' : '#304863'
+  const top = hotel ? '#e89564' : '#7ab5bf'
+  box(c, 0, 0, w, h, 16, base, ink, 4)
+  box(c, 2, -5, w - 4, h * 0.72, 16, gradient(c, 0, h, top, base), ink, 4)
+  box(c, 12, 4, w - 24, h * 0.72 - 20, 12, '', trim, 2)
+  box(c, 11, h * 0.72, w - 22, h * 0.28 - 8, 9, open ? '#271d2e' : top, ink, 3)
+  if (!open) box(c, w / 2 - 34, h * 0.85 - 8, 68, 12, 6, trim, ink, 2)
+  local(c, w / 2, h * 0.35 - 5, Math.min(w / 270, h / 150))
+  if (hotel) {
+    oval(c, 0, -33, 10, 6, gold, ink, 2)
+    oval(c, 0, -1, 35, 29, gradient(c, -30, 27, '#fff3aa', '#e68c37'), ink, 3)
+    box(c, -44, 8, 88, 15, 7, gold, ink, 3)
+    box(c, -51, 20, 102, 11, 5, base, ink, 3)
+    stroke(c, paper, 4, [-23, -12], [-20, -20, -11, -20])
+  } else if (locker) {
+    oval(c, 0, 0, 36, 36, base, trim, 3)
+    for (let i = 0; i < 8; i++) {
+      local(c, 0, 0, 1, i * tau / 8)
+      stroke(c, trim, 4, [24, 0], [31, 0])
+      c.restore()
+    }
+    oval(c, 0, 0, 18, 18, top, ink, 3)
+    stroke(c, paper, 4, [0, 0], [8, -9])
+  } else {
+    box(c, -76, -25, 152, 50, 7, '#24334b', ink, 2)
+    text(c, site.name, 0, 1, 23, trim, 'center', '', 0, 138)
+  }
+  c.restore()
+}
+
+function pipes(c: Ctx, w: number, h: number) {
+  if (h > w) {
+    c.translate(w, 0)
+    c.rotate(Math.PI / 2)
+  }
+  const length = Math.max(w, h)
+  const depth = Math.min(w, h)
+  const count = Math.max(1, Math.round(depth / 72))
+  const d = depth / count
+  box(c, 0, 0, length, depth, 8, '#263447', '#1d263a', 3)
+  for (let i = 0; i < count; i++) {
+    const y = i * d
+    const fill = gradient(c, y, y + d, '#45657c', '#91bbc0', '#517890', '#263348')
+    box(c, 2, y + 2, length - 4, d - 4, 6, fill, '#263447', 3)
+    for (const x of [8, length - 30]) {
+      box(c, x, y, 22, d, 5, '#375365', '#1d263a', 3)
+      box(c, x + 4, y + 5, 14, d * 0.56, 4, '#7e949f')
+      oval(c, x + 11, y + 12, 4, 4, '#ffcb68', '#253349', 1.5)
+    }
+    if (!i && length > 110) {
+      const x = length / 2
+      const mid = y + d / 2
+      oval(c, x, mid, 20, 20, '#642e32', ink, 3)
+      for (const angle of [0, Math.PI / 2]) {
+        local(c, x, mid, 1, angle)
+        stroke(c, '#f87142', 5, [-19, 0], [19, 0])
+        c.restore()
+      }
+      oval(c, x, mid, 19, 19, '', '#ff8558', 5)
+      oval(c, x, mid, 6, 6, gold, ink)
+    }
+  }
+}
+
+export function drawCover(c: Ctx, map: Level, tile: number, [left, top, right, bottom]: Point) {
   for (const { rect: [x, y, a, b], style } of map.cover) {
     const dx = (x - 0.5) * tile
     const dy = (y - 0.5) * tile
@@ -83,6 +171,8 @@ export function drawCover(c: Ctx, tile: number, left: number, top: number, right
     box(c, -4, 7, w + 9, h + 5, 14, '#311a2e55')
     if (style === 'plant') plant(c, w, h)
     else if (style === 'carton') carton(c, w, h)
+    else if (style === 'pipe') pipes(c, w, h)
+    else if (style === 'luggage') luggage(c, w, h)
     else shelf(c, w, h, style)
     c.restore()
   }
@@ -105,8 +195,10 @@ function opening(c: Ctx, cell: Point, tile: number, soft: boolean) {
   c.restore()
 }
 
-export function drawPassages(c: Ctx, run: Run, tile: number, t: number) {
-  for (const p of passages) {
+export function drawPassages(c: Ctx, run: Run, tile: number, t: number, [left, top, right, bottom]: Point) {
+  for (const p of passagesFor(run)) {
+    if (Math.min(p.a[0], p.b[0]) * tile > right || Math.max(p.a[0], p.b[0]) * tile < left ||
+        Math.min(p.a[1], p.b[1]) * tile > bottom + tile || Math.max(p.a[1], p.b[1]) * tile < top - tile) continue
     const first = p.tunnel[0]
     const last = p.tunnel[p.tunnel.length - 1]
     if (run.breaches.includes(p.id)) {
@@ -164,5 +256,45 @@ export function drawPassages(c: Ctx, run: Run, tile: number, t: number) {
       c.restore()
       c.restore()
     }
+  }
+}
+
+// Either mouth can be visible while the wall cell itself is still opaque. Draw one reader per door.
+export function drawGates(c: Ctx, run: Run, tile: number) {
+  for (const gate of levelOf(run).gates) {
+    const { a, b, id } = gate
+    if (!canSee(run, a) && !canSee(run, b)) continue
+    const open = run.openGates.includes(id)
+    const owned = run.cards.includes(id)
+    const tint = open ? '#8aedbb' : owned ? '#8edaff' : '#ffb174'
+    const [x, y] = gateCell(gate)
+    local(c, x * tile, y * tile)
+    box(c, -25, -25, 50, 50, 7, '#291e32', ink, 3)
+    if (open) {
+      local(c, 0, 0, 1, a[0] === b[0] ? Math.PI / 2 : 0)
+      for (const side of [-1, 1]) {
+        stroke(c, tint, 4, [-23, side * 21], [23, side * 21])
+        stroke(c, tint, 3, [side * 8, -6], [side * 15, 0], [side * 8, 6])
+      }
+      c.restore()
+    } else {
+      box(c, -18, -14, 36, 25, 5, tint, ink, 1.5)
+      box(c, -18, -9, 36, 5, 1, ink)
+      box(c, -13, 1, 11, 5, 1, paper)
+      const action = run.action
+      const swipe = action?.type === 'unlock' && action.id === id
+      const progress = swipe ? action.elapsed / action.duration : 1
+      box(c, -15, 16, 30 * progress, 4, 2, swipe ? '#8aedbb' : tint)
+      if (swipe) {
+        c.restore()
+        continue
+      }
+    }
+    const label = `${id} · ${open ? '已开' : owned ? '可刷卡' : '未购'}`
+    const dy = run.pos[1] < y ? 51 : -51
+    const w = label.length * 15
+    box(c, -w / 2, dy - 16, w, 32, 12, '#291e32f5', tint, 2)
+    text(c, label, 0, dy, 16, tint)
+    c.restore()
   }
 }

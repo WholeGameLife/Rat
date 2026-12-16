@@ -1,5 +1,5 @@
 import { config } from '../core/config'
-import { box, cheese, glow, gradient, itemIcon, local, oval, shape, spark, stroke, tau, text, type Ctx } from './paint'
+import { box, cheese, glow, gradient, local, oval, shape, spark, stroke, tau, text, type Ctx } from './paint'
 
 const outline = '#492234'
 const cream = '#fff0c0'
@@ -324,7 +324,7 @@ function room(c: Ctx, t: number) {
   lights(c, 871, -27, 315, 15, 154, 7, t)
 }
 
-function cot(c: Ctx, t: number, quest: number) {
+function cot(c: Ctx, t: number) {
   oval(c, 0, 44, 103, 16, '#3e1c2d80')
   box(c, -78, -16, 156, 61, 8, '#cd8042', outline, 4)
   box(c, -83, -27, 166, 40, 7, '#f4b760', outline, 4)
@@ -332,20 +332,10 @@ function cot(c: Ctx, t: number, quest: number) {
   local(c, -3, -30 + Math.sin(t * 2) * 2, 0.48, 0.13)
   face(c, t, true)
   c.restore()
-  if (quest > 0) {
-    for (let i = 0; i < 5; i++) itemIcon(c, 'lint', i * 29 - 58, -6, 1.32)
-  }
   box(c, -84, 2, 168, 44, 5, '#dd6240', outline, 4)
   box(c, -79, 8, 158, 31, 4, '#bd4435', '#ffbc62', 2)
   for (const x of [-53, -25, 0, 25, 53]) spark(c, x, 23, x === 0 ? 9 : 5, '#ffe298')
   for (const x of [-29, 26]) oval(c, x, 1, 10, 7, '#ffc680', outline, 2)
-  if (quest > 1) {
-    oval(c, -82, 54, 27, 6, '#572c2d')
-    box(c, -91, 31, 19, 23, 6, '#398775', outline)
-    oval(c, -82, 30, 28, 8, '#4caa93', outline, 2)
-    itemIcon(c, 'oat', -83, 22, 0.6)
-  }
-  if (quest > 2) itemIcon(c, 'train', 63 + 20 * Math.sin(t), 47, 1.2)
 }
 
 function title(c: Ctx) {
@@ -378,10 +368,10 @@ function title(c: Ctx) {
   c.restore()
 }
 
-export function drawDen(c: Ctx, t: number, quest: number) {
+export function drawDen(c: Ctx, t: number) {
   room(c, t)
   local(c, 842, 339, 0.95)
-  cot(c, t, quest)
+  cot(c, t)
   c.restore()
   local(c, 600, 251, 0.98)
   hero(c, t)

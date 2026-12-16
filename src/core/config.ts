@@ -1,7 +1,7 @@
 import data from '../../docs/rat-balance-v0.2.json'
 
 export const config = data
-export const { run: rules, mouse, map, owner, items, quests, upgrades, sensors } = config
+export const { run: rules, mouse, map, owner, items, upgrades, sensors } = config
 export const hz = rules.tickHz
 export const unit = rules.numericUnitsPerPoint
 export const frames = (seconds: number) => Math.ceil(seconds * hz)
@@ -12,7 +12,7 @@ export type Site = (typeof map.sites)[number]
 export type Exit = (typeof map.exits)[number]
 export type Point = readonly number[]
 export type Vec = [number, number]
-export const scenarios = ['entry', 'searchCheckpoint', 'checkpoint', 'treasure', 'sofa', 'sensors'] as const
+export const scenarios = ['entry', 'searchCheckpoint', 'checkpoint', 'treasure', 'sofa', 'sensors', 'hotelGate', 'metroGate'] as const
 export type Start = 'normal' | (typeof scenarios)[number]
 export const poolOf = (site: Site) => config.pools[site.pool as keyof typeof config.pools]
 export const itemIds = Object.keys(items) as ItemId[]

@@ -1,17 +1,14 @@
 import {
   config,
-  count,
   frames,
   has,
   hz,
   items,
   kinds,
-  map,
   mouse,
   owner,
   poolOf,
   price,
-  quests,
   rules,
   unit,
   upgrades,
@@ -21,23 +18,25 @@ import {
   type ItemId,
   type Start,
 } from './config'
-import { center, emptyExploration } from './grid'
+import { center, emptyExploration, floorOf } from './grid'
+import { house, isMapId, levelOf, levels, type Level } from './level'
 import { migrateHouse } from './legacyHouse'
 import { missionSummary, spawnMission } from './missions'
-import type { Container, Ground, Outcome, Profile, Receipt, Run } from './model'
+import type { Container, Ground, Outcome, Owner, Profile, Receipt, Run } from './model'
 import { explore, restoreTrail } from './perception'
 import { bags, restoreLayout, type BagId } from './pocket'
 import { sensorSlots, validTier, type SensorSlot } from './sensors'
 
 export function fresh(): Profile {
   return {
-    schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, quest: 0, upgrades: [],
+    schema: config.save.schemaVersion, serial: 0, coins: 0, stash: {}, collection: {}, upgrades: [],
+    mapId: house.id, cards: [],
     bag: 'cloth', ownedBags: ['cloth'],
     sensors: { scent: 0, sound: 0 }, ownedSensors: { scent: [0], sound: [0] },
   }
 }
 
-export function drawLoot(seed: number, id: number) {
+export function drawLoot(seed: number, id: number, map = house) {
   let random = seed >>> 0 || rules.seedFallback
   const containers: Record<string, Container> = {}
   const ordered = [...map.sites].sort((a, b) => (a.id < b.id ? -1 : 1))
@@ -57,32 +56,6 @@ export function drawLoot(seed: number, id: number) {
   return { random, containers }
 }
 
-export function missing(profile: Profile, pocket: Item[] = []): Counts {
-  const need: Counts = quests[profile.quest]?.need ?? {}
-  const result: Counts = {}
-  for (const kind of kinds(need)) {
-    const shortage = has(need, kind) - has(profile.stash, kind) - count(pocket, kind)
-    if (shortage > 0) result[kind] = shortage
-  }
-  return result
-}
-
-function guarantee(profile: Profile, run: Run) {
-  const quest = quests[profile.quest]
-  if (!quest) return
-  const shortage = missing(profile, run.pocket)
-  const positions: Record<string, string[] | undefined> = quest.fixedFirst
-  for (const site of quest.siteOrder) {
-    positions[site]?.forEach((key, i) => {
-      const kind = key as ItemId
-      const left = has(shortage, kind)
-      if (!left) return
-      run.containers[site].loot[i].kind = kind
-      shortage[kind] = left - 1
-    })
-  }
-}
-
 export function modifiers(profile: Profile) {
   const set = {
     'mouse.satiety.start': mouse.satiety.start,
@@ -92,23 +65,47 @@ export function modifiers(profile: Profile) {
   return set
 }
 
-export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
+function startPatrol(patrol: number[][]): Owner {
+  const waypoint = owner.startPatrolIndex
+  return {
+    pos: center(patrol[waypoint]),
+    facing: center(owner.facingOnStart),
+    moving: false,
+    mode: 'patrol',
+    waypoint,
+    target: center(patrol[waypoint]),
+    wait: 0,
+    path: [],
+    arrival: center(owner.facingOnStart),
+    sees: false,
+    contact: 0,
+    exposure: 0,
+  }
+}
+
+const cardsFor = (profile: Profile, map: Level) => map.gates.filter(g => profile.cards.includes(g.id)).map(g => g.id)
+
+export function depart(profile: Profile, seed: number, carry?: ItemId) {
   if (profile.run) throw new Error('已有一局进行中')
   if (carry && (!items[carry] || !has(profile.stash, carry))) throw new Error('带入物不可用')
+  const map = levelOf(profile)
   const id = ++profile.serial
   const set = modifiers(profile)
-  const start = owner.startPatrolIndex
-  const loot = drawLoot(seed, id)
+  const [first, ...guards] = map.patrols.map(startPatrol)
+  const loot = drawLoot(seed, id, map)
   const ground: Ground[] = []
   const run: Run = {
     id,
+    mapId: map.id,
+    cards: cardsFor(profile, map),
+    openGates: [],
     start: 'normal',
     version: config.designVersion,
     seed,
     frame: 0,
     ...loot,
     pos: center(map.spawn),
-    explored: emptyExploration(),
+    explored: emptyExploration(floorOf(map)),
     facing: [1, 0],
     gait: 'idle',
     stamina: mouse.stamina.max * unit,
@@ -125,33 +122,19 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     pocket: [],
     breaches: [],
     ground,
-    mission: spawnMission(loot.random, id, ground),
+    mission: spawnMission(loot.random, id, ground, map),
     usedTimers: [],
     pending: [],
     timers: map.timers.map(t => t.id),
-    quest: profile.quest,
     route: ['A'],
-    owner: {
-      pos: center(owner.patrol[start]),
-      facing: center(owner.facingOnStart),
-      moving: false,
-      mode: 'patrol',
-      waypoint: start,
-      target: center(owner.patrol[start]),
-      wait: 0,
-      path: [],
-      arrival: center(owner.facingOnStart),
-      sees: false,
-      contact: 0,
-      exposure: 0,
-    },
+    owner: first,
+    guards,
   }
   if (carry) {
     profile.stash[carry] = has(profile.stash, carry) - 1
     run.pocket.push({ id: `${id}:carry`, kind: carry, carried: true })
     restoreLayout(run)
   }
-  guarantee(profile, run)
   explore(run)
   profile.run = run
   delete profile.receipt
@@ -160,6 +143,12 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
 
 export function restoreRun(run: Run) {
   delete run.action
+  if ('quest' in run) delete run.quest
+  run.mapId ??= house.id
+  const map = levelOf(run)
+  run.cards ??= []
+  run.openGates ??= []
+  run.guards ??= []
   run.sensors ??= { scent: 0, sound: 0 }
   run.owner.moving ??= false
   run.scentTrail ??= []
@@ -173,14 +162,23 @@ export function restoreRun(run: Run) {
     run.ground ??= []
     run.route ??= ['A']
     migrateHouse(run)
-    run.version = config.designVersion
   }
+  run.version = config.designVersion
   if (!run.explored) restoreTrail(run)
   restoreLayout(run)
-  run.mission ??= spawnMission(run.random, run.id, run.ground)
+  run.mission ??= spawnMission(run.random, run.id, run.ground, map)
 }
 
+const allCards = Object.values(levels).flatMap(map => map.gates)
+
 export function restoreProfile(profile: Profile) {
+  if ('quest' in profile) delete profile.quest
+  if (!isMapId(profile.mapId)) profile.mapId = house.id
+  for (const result of [profile.receipt, profile.best]) {
+    if (result && !isMapId(result.mapId)) result.mapId = house.id
+  }
+  const cards = new Set(Array.isArray(profile.cards) ? profile.cards : [])
+  profile.cards = allCards.filter(g => cards.has(g.id)).map(g => g.id)
   const patched = profile.upgrades.includes('U1')
   const owned = new Set<BagId>(['cloth'])
   if (patched) owned.add('patch')
@@ -200,6 +198,10 @@ export function restoreProfile(profile: Profile) {
     if (active && !unlocked.has(active[slot])) active[slot] = profile.sensors[slot]
   }
   if (profile.run) {
+    const run = profile.run
+    profile.mapId = run.mapId ?? house.id
+    run.cards = cardsFor(profile, levelOf(profile))
+    run.openGates = run.cards.filter(id => run.openGates?.includes(id))
     const current = profile.run.bag
     // The temporary travel bag lent to an oversized legacy pocket survives a second load.
     if (!owned.has(current) && current !== 'travel') profile.run.bag = profile.bag
@@ -211,7 +213,10 @@ export function restoreProfile(profile: Profile) {
 export function trial(start: Exclude<Start, 'normal'>): Profile {
   const input = config.slice[start]
   const profile = fresh()
-  profile.quest = quests.findIndex(q => q.id === input.activeQuestId)
+  if (start === 'hotelGate' || start === 'metroGate') {
+    profile.mapId = start === 'hotelGate' ? 'hotel' : 'metro'
+    profile.cards = levelOf(profile).gates.map(gate => gate.id)
+  }
   if (start === 'sensors') {
     const red = config.sensors.tiers.length - 1
     for (const slot of sensorSlots) {
@@ -229,7 +234,14 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
     explore(run)
     return profile
   }
-  if (start === 'sofa') {
+  if (start === 'metroGate') {
+    // Start the lost property attendant on the platform leg of the same patrol loop.
+    const guard = run.guards[1]
+    guard.waypoint = config.slice.metroGate.lostPropertyWaypoint
+    guard.pos = center(levelOf(run).patrols[2][guard.waypoint])
+    guard.target = [...guard.pos]
+  }
+  if (start === 'sofa' || start === 'hotelGate' || start === 'metroGate') {
     restoreTrail(run)
     return profile
   }
@@ -267,6 +279,7 @@ export function settle(profile: Profile, id: number, outcome: Outcome, exit?: st
   const mission = missionSummary(run.mission)
   const receipt: Receipt = {
     id,
+    mapId: run.mapId,
     outcome,
     exit,
     route: exit ? [...run.route, exit] : run.route,
@@ -296,14 +309,6 @@ function spend(profile: Profile, need: Counts, cost: number) {
   return true
 }
 
-export function deliver(profile: Profile, id: string) {
-  const quest = quests[profile.quest]
-  if (quest?.id !== id || !spend(profile, quest.need, 0)) return false
-  profile.coins += quest.coins
-  profile.quest++
-  return true
-}
-
 export function buy(profile: Profile, id: string) {
   const upgrade = upgrades.find(u => u.id === id)
   if (!upgrade || profile.upgrades.includes(id)) return false
@@ -313,6 +318,13 @@ export function buy(profile: Profile, id: string) {
     profile.ownedBags.push('patch')
     if (profile.bag === 'cloth') profile.bag = 'patch'
   }
+  return true
+}
+
+export function buyCard(profile: Profile, id: string) {
+  const gate = allCards.find(g => g.id === id)
+  if (!gate || profile.cards.includes(id) || !spend(profile, {}, gate.price)) return false
+  profile.cards.push(id)
   return true
 }
 
@@ -340,11 +352,10 @@ export function equipSensor(profile: Profile, slot: SensorSlot, tier: number) {
 
 export function sell(profile: Profile, single?: ItemId) {
   if (profile.run) return 0
-  const need = quests[profile.quest]?.need ?? {}
   let earned = 0
   for (const k of single ? [single] : kinds(profile.stash)) {
     const all = has(profile.stash, k)
-    const amount = single ? Math.min(1, all) : Math.max(0, all - has(need, k))
+    const amount = single ? Math.min(1, all) : all
     profile.stash[k] = all - amount
     earned += amount * items[k].price
   }

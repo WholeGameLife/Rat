@@ -1,11 +1,11 @@
-import { map, mouse, type Point } from './config'
-import { distance, emptyExploration, exploredCell, index, mouseTerrain, path, ray, sameSurface, visible } from './grid'
+import { mouse, type Point } from './config'
+import { distance, emptyExploration, exploredCell, floorFor, index, mouseTerrain, path, ray, sameSurface, visible, type Terrain } from './grid'
+import { levelOf } from './level'
 import type { Run } from './model'
 
 const { range, clearRadius } = mouse.vision
-const [, , right, bottom] = map.bounds
 
-export function inView(from: Point, to: Point, terrain?: Uint8Array) {
+export function inView(from: Point, to: Point, terrain?: Terrain) {
   return distance(from, to) < range && visible(from, to, terrain)
 }
 
@@ -14,13 +14,14 @@ export function canSee(run: Run, to: Point) {
 }
 
 export function known(run: Run, point: Point) {
-  return exploredCell(run.explored, index(point))
+  return exploredCell(run.explored, index(point, floorFor(run)))
 }
 
 // Only terrain is remembered. Moving objects are checked against the current sight line.
 export function explore(run: Run, from: Point = run.pos) {
   const [x, y] = from
   const terrain = mouseTerrain(run)
+  const [, , right, bottom] = levelOf(run).bounds
   const left = Math.max(0, Math.ceil(x - range))
   const top = Math.max(0, Math.ceil(y - range))
   for (let row = top; row <= Math.min(bottom, y + range); row++) {
@@ -34,7 +35,8 @@ export function explore(run: Run, from: Point = run.pos) {
 
 // Checkpoints and older saves only record visited sites. Approximate the trail between those stops.
 export function restoreTrail(run: Run) {
-  run.explored = emptyExploration()
+  const map = levelOf(run)
+  run.explored = emptyExploration(floorFor(run))
   let from: Point = map.spawn
   explore(run, from)
   const stops = map.sites.filter(site => run.route.includes(site.id))
@@ -47,7 +49,7 @@ export function restoreTrail(run: Run) {
 }
 
 // Reveal the top of the first obstacle hit, never the floor or another object behind it.
-export function terrainLight(from: Point, x: number, y: number, terrain?: Uint8Array) {
+export function terrainLight(from: Point, x: number, y: number, terrain?: Terrain) {
   const dx = x - from[0]
   const dy = y - from[1]
   const d = Math.hypot(dx, dy)

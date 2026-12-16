@@ -2,11 +2,9 @@ import {
   config,
   frames,
   hz,
-  map,
   mouse,
   owner,
   poolOf,
-  quests,
   rarity,
   rules,
   slots,
@@ -15,28 +13,33 @@ import {
   type Item,
   type Vec,
 } from './config'
-import { axis, center, distance, mouseTerrain, move, passages, same, shelter, steps, within } from './grid'
-import { lootGrid } from './lootGrid'
+import { axis, center, distance, floorFor, mouseTerrain, move, passagesFor, same, shelter, steps, within } from './grid'
+import { levelOf, swipeSec } from './level'
+import { addToLootGrid, lootGrid } from './lootGrid'
 import { recordPickup, updateGuard } from './missions'
 import type { Action, Command, Container, Events, Input, Outcome, PocketCommand, Run, Target } from './model'
-import { alertness, updateOwner } from './owner'
+import { chased, watchers } from './model'
+import { alertness, pursuing, updateOwner } from './owner'
 import { explore } from './perception'
 import { firstFit, fits } from './pocket'
 
-export const remaining = (run: Run) => Math.max(0, rules.limitSec - Math.floor(run.frame / hz))
+export const remaining = (run: Run) => Math.max(0, levelOf(run).limitSec - Math.floor(run.frame / hz))
 export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromSlots ? rules.heavySpeedFactor : 1)
 export const walkSpeed = (run: Run) => mouse.speed.walk * weightFactor(run)
 export const travelTime = (run: Run, exit: Exit) =>
   Math.ceil(steps(run.pos, exit.at, run.explored, mouseTerrain(run)) / walkSpeed(run) + exit.holdSec)
 
 export function blockedExit(run: Run, exit: Exit) {
-  if (!within(run.pos, exit.at)) return '再靠近一点'
-  if (!rules.exitAllowedOwnerStates.includes(run.owner.mode)) return '他还在找你'
-  if (run.owner.sees || run.owner.exposure > rules.gateOnExposure) return '先躲开他的视线'
+  if (!within(run.pos, exit.at, floorFor(run))) return '再靠近一点'
+  const patrols = watchers(run)
+  if (patrols.some(pursuing)) return '还有人在找你'
+  if (patrols.some(o => o.sees || o.exposure > rules.gateOnExposure)) return '先避开巡逻视线'
   return ''
 }
 
 export function nearby(run: Run) {
+  const map = levelOf(run)
+  const terrain = mouseTerrain(run)
   const targets: Target[] = []
   for (const e of map.exits) targets.push({ type: 'extract', id: e.id, pos: e.at })
   for (const g of run.ground) targets.push({ type: 'pickup', id: g.item.id, pos: g.pos })
@@ -44,23 +47,29 @@ export function nearby(run: Run) {
     if (run.timers.includes(t.id) && !run.usedTimers.includes(t.id))
       targets.push({ type: 'timer', id: t.id, pos: t.at })
   }
-  if (!shelter(run.pos)) {
+  if (!shelter(run.pos, run)) {
+    for (const gate of map.gates) {
+      if (run.openGates.includes(gate.id)) continue
+      const pos = distance(run.pos, gate.a) < distance(run.pos, gate.b) ? gate.a : gate.b
+      targets.push({ type: 'unlock', id: gate.id, pos })
+    }
     for (const s of map.sites) if (run.containers[s.id]) targets.push({ type: 'search', id: s.id, pos: s.at })
   }
   const order = rules.interactionPriority
   return targets
-    .filter(t => within(run.pos, t.pos, mouseTerrain(run)))
+    .filter(t => within(run.pos, t.pos, terrain))
     .sort(
       (a, b) => order.indexOf(a.type) - order.indexOf(b.type) || distance(a.pos, run.pos) - distance(b.pos, run.pos)
     )
 }
 
 export function nearPassage(run: Run) {
-  const inside = shelter(run.pos)
-  for (const p of inside ? [inside] : passages) {
+  const inside = shelter(run.pos, run)
+  if (inside && 'kind' in inside) return
+  for (const p of inside ? [inside] : passagesFor(run)) {
     const first = distance(run.pos, p.a) <= distance(run.pos, p.b)
     const mouth = first ? p.a : p.b
-    if (!inside && !within(run.pos, mouth)) continue
+    if (!inside && !within(run.pos, mouth, floorFor(run))) continue
     const open = run.breaches.includes(p.id)
     const end = first ? p.b : p.a
     const direction: Vec = [Math.sign(end[0] - mouth[0]), Math.sign(end[1] - mouth[1])]
@@ -93,13 +102,19 @@ function searchPlan(box: Container) {
   return { duration, elapsed: revealAt[scan.done - 1] ?? 0, revealAt }
 }
 
+function accessibleContainer(run: Run, id: string) {
+  const site = levelOf(run).sites.find(s => s.id === id)
+  const container = run.containers[id]
+  if (!site || !container || shelter(run.pos, run) || !within(run.pos, site.at, floorFor(run))) return
+  if (run.action ? run.action.id !== id : !container.opened) return
+  return container
+}
+
 function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events) {
   let item: Item | undefined
-  const container = cmd.site ? run.containers[cmd.site] : undefined
+  const container = cmd.site ? accessibleContainer(run, cmd.site) : undefined
   if (cmd.site) {
-    const site = map.sites.find(s => s.id === cmd.site)
-    if (!site || !container || shelter(run.pos) || !within(run.pos, site.at)) return
-    if (!container.opened && (run.action?.type !== 'search' || run.action.id !== site.id || cmd.exchange)) return
+    if (!container || (!container.opened && cmd.exchange)) return
     item = foundLoot(container).find(i => i.id === cmd.id)
   } else {
     item = run.ground.find(g => g.item.id === cmd.id && within(run.pos, g.pos, mouseTerrain(run)))?.item
@@ -131,19 +146,27 @@ function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events)
 
 // Inventory edits have no duration. Apply them on release, before a close/pause can cancel the search.
 export function editPocket(run: Run, cmd: PocketCommand, events: Events) {
-  if (run.owner.mode === 'chase') return
+  if (chased(run)) return
   if (run.action && run.action.type !== 'search') return
   if (cmd.type === 'take') {
-    if (run.action && run.action.id !== cmd.site) return
+    if (run.action && !cmd.site) return
     return take(run, cmd, events)
   }
   const index = run.pocket.findIndex(i => i.id === cmd.id)
   if (index < 0) return
   const item = run.pocket[index]
   if (cmd.type === 'drop') {
+    if (cmd.site) {
+      const container = accessibleContainer(run, cmd.site)
+      if (!container) return
+      // Returned items are already visible. Keep pending finds at the end and in their original cells.
+      container.loot.unshift(item)
+      if (container.grid) addToLootGrid(container.grid, item)
+    } else {
+      run.ground.push({ item, pos: [...run.pos] })
+    }
     run.pocket.splice(index, 1)
     delete run.layout[item.id]
-    run.ground.push({ item, pos: [...run.pos] })
   } else {
     if (!fits(run, item, cmd.at)) {
       events.notice = '这里放不下，试试旋转或挪个位置'
@@ -161,7 +184,8 @@ function begin(run: Run, cmd: Command, events: Events) {
     return
   }
   if (cmd.type === 'take' || cmd.type === 'moveItem' || cmd.type === 'drop') return editPocket(run, cmd, events)
-  if (run.action || (run.owner.mode === 'chase' && cmd.type !== 'burrow') || cmd.type === 'abandon') return
+  if (run.action || (chased(run) && cmd.type !== 'burrow') || cmd.type === 'abandon') return
+  const map = levelOf(run)
   const id = cmd.id
   const start = (type: Action['type'], duration: number) => {
     const action: Action = { type, id, duration, elapsed: 0 }
@@ -169,6 +193,16 @@ function begin(run: Run, cmd: Command, events: Events) {
     return action
   }
   switch (cmd.type) {
+    case 'unlock': {
+      const gate = map.gates.find(g => g.id === id)
+      if (!gate || !nearby(run).some(t => t.type === 'unlock' && t.id === id)) return
+      if (!run.cards.includes(id)) {
+        events.notice = `需要${gate.name}，回窝选图时可购买`
+        return
+      }
+      start('unlock', frames(swipeSec))
+      return
+    }
     case 'burrow':
     case 'gnaw': {
       const near = nearPassage(run)
@@ -188,7 +222,7 @@ function begin(run: Run, cmd: Command, events: Events) {
     case 'search': {
       const site = map.sites.find(s => s.id === id)
       const box = run.containers[id]
-      if (!site || !box || shelter(run.pos) || !within(run.pos, site.at)) return
+      if (!site || !box || shelter(run.pos, run) || !within(run.pos, site.at, floorFor(run))) return
       if (box.opened) {
         events.open = id
         return
@@ -215,7 +249,7 @@ function begin(run: Run, cmd: Command, events: Events) {
     }
     case 'timer': {
       const timer = map.timers.find(t => t.id === id)
-      if (!timer || !within(run.pos, timer.at) || run.usedTimers.includes(id) || !run.timers.includes(id)) return
+      if (!timer || !within(run.pos, timer.at, floorFor(run)) || run.usedTimers.includes(id) || !run.timers.includes(id)) return
       start('timer', frames(config.distractions.timer.windSec))
       return
     }
@@ -223,20 +257,30 @@ function begin(run: Run, cmd: Command, events: Events) {
 }
 
 function complete(run: Run, action: Action, events: Events) {
+  const map = levelOf(run)
   const { type, id } = action
+  if (type === 'unlock') {
+    const gate = map.gates.find(g => g.id === id)!
+    run.openGates.push(id)
+    run.route.push(id)
+    events.notice = gate.kind === 'shortcut' ? '捷径已开，鼠鼠可以双向穿过' : '珍藏室已开，沿原路出来吧'
+    explore(run)
+  }
   if (type === 'burrow' || type === 'gnaw') {
     const near = nearPassage(run)!
     if (type === 'burrow') {
       run.pos = [...near.p.tunnel[0]]
-      run.owner.sees = false
-      run.owner.contact = 0
+      for (const o of watchers(run)) {
+        o.sees = false
+        o.contact = 0
+      }
       events.notice = `藏进${near.p.name}了，反向移动可钻出`
     } else {
       const before = alertness(run).anger
       run.breaches.push(id)
       run.pos = center(near.inside ? run.pos : near.mouth)
       const delta = alertness(run).anger - before
-      events.notice = `${near.p.name}咬通啦！${delta ? `主人怒气 +${delta}` : '主人怒气已满'}`
+      events.notice = `${near.p.name}咬通啦！${map.keeper}怒气${delta ? ` +${delta}` : '已满'}`
     }
     explore(run)
   }
@@ -245,16 +289,6 @@ function complete(run: Run, action: Action, events: Events) {
     delete run.containers[id].search
     run.route.push(id)
     events.open = id
-    for (const hint of rules.routeHints) {
-      const { site, item } = hint.ifSiteContains
-      if (
-        hint.questId === quests[run.quest]?.id &&
-        id === hint.afterOpen &&
-        run.containers[site]?.loot.some(i => i.kind === item)
-      ) {
-        events.notice = hint.hint
-      }
-    }
   }
   if (type === 'timer') {
     const sound = config.distractions.timer
@@ -299,7 +333,11 @@ function updateMouse(run: Run, input: Input, events: Events) {
     if (same(before, run.pos)) run.gait = 'idle'
     else explore(run)
   }
-  run.satiety = Math.max(0, run.satiety - (satiety.costPerSec * unit) / hz)
+  // Difference two cumulative costs so fractional rates never drift past the hunger tick.
+  const budget = satiety.costPerSec * unit * rules.limitSec
+  const duration = frames(levelOf(run).limitSec)
+  const spent = Math.floor(run.frame * budget / duration) - Math.floor((run.frame - 1) * budget / duration)
+  run.satiety = Math.max(0, run.satiety - spent)
   if (!run.satiety && run.hungryTicks++ % frames(satiety.emptyNoisePeriodSec) === 0) {
     events.sounds.push({ type: 'hunger', id: 'mouse', pos: [...run.pos], radius: satiety.emptyNoiseRadius })
     events.notice = '咕噜噜……肚子叫了'
@@ -341,7 +379,7 @@ export function tick(run: Run, input: Input = {}): Events {
   }
   updateOwner(run, events)
   if (run.action?.type === 'extract') {
-    const exit = map.exits.find(e => e.id === run.action!.id)!
+    const exit = levelOf(run).exits.find(e => e.id === run.action!.id)!
     const reason = blockedExit(run, exit)
     if (reason) {
       delete run.action
@@ -351,8 +389,8 @@ export function tick(run: Run, input: Input = {}): Events {
   const action = run.action
   const finished = action && ++action.elapsed === action.duration
   events.outcome = terminal(
-    run.owner.contact >= frames(owner.contactSec),
-    run.frame >= frames(rules.limitSec),
+    watchers(run).some(o => o.contact >= frames(owner.contactSec)),
+    run.frame >= frames(levelOf(run).limitSec),
     !!finished && action?.type === 'extract'
   )
   if (events.outcome === 'extracted') events.exit = action?.id

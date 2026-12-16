@@ -104,11 +104,11 @@ function effectPreview(c: Ctx, slot: SensorSlot, time: number) {
       scentPrint(c, 147 + i * 35, 219, -0.05, i % 2 ? 1 : -1, age)
     }
     c.restore()
-    text(c, '主人的脚印会随气味变淡，越亮的脚印越新。', 319, 214, 19, paper, 'left')
+    text(c, '巡逻脚印会随气味变淡，越亮的脚印越新。', 319, 214, 19, paper, 'left')
   } else {
     paw(c, 183, 214, 1.05, paper)
     soundWave(c, 183, 214, 0, 0.7, 1 - (time * 2) % 1, 0.45)
-    text(c, '音纹指向主人的脚步，距离越近，跳动越强。', 319, 214, 19, paper, 'left')
+    text(c, '音纹指向最近的脚步，距离越近，跳动越强。', 319, 214, 19, paper, 'left')
   }
 }
 

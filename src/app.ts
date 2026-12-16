@@ -1,18 +1,19 @@
-import { has, items, map, quests, rules, sensors, type Item, type ItemId, type Start } from './core/config'
+import { has, items, rules, sensors, type Item, type ItemId, type Start } from './core/config'
 import { mouseTerrain, within } from './core/grid'
-import type { Command, Events, PocketCommand, Profile, Run, Target } from './core/model'
+import { levelOf, type MapId } from './core/level'
+import { chased, type Command, type Events, type PocketCommand, type Profile, type Run, type Target } from './core/model'
 import { bagOf, dimensions, firstFit, fits, insideBag, overlaps, type BagId, type Placement } from './core/pocket'
-import { buy, deliver, depart, equipBag, equipSensor, fresh, missing, sell, settle, trial } from './core/profile'
+import { buy, buyCard, depart, equipBag, equipSensor, fresh, sell, settle, trial } from './core/profile'
 import { sensorNames, type SensorSlot } from './core/sensors'
 import { blockedExit, editPocket, foundLoot, nearby, nearPassage, tick } from './core/sim'
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
-export type Panel = 'home' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
+export type Panel = 'home' | 'maps' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
 type Prompt = { message: string; ok: string; confirm: () => void }
 export type Stick = { id: number; x: number; y: number; dx: number; dy: number }
 export type BagDrag = {
-  id: number; startX: number; startY: number; x: number; y: number
+  id: number; startTime: number; startX: number; startY: number; x: number; y: number
   grabX: number; grabY: number; moved: boolean
 }
 
@@ -31,6 +32,7 @@ export class Session {
   picked?: string
   rotated = false
   drag?: BagDrag
+  lastItemTap?: { id: string; time: number }
   focus?: string
   mapOpen = false
   mapTouch?: { id: number; start: number }
@@ -131,7 +133,7 @@ export class Session {
     this.ripples = []
     this.resetClock = true
     this.save()
-    if (__DEBUG__) console.info('出洞', this.run.version, this.run.id, this.run.seed, start)
+    if (__DEBUG__) console.info('出洞', this.run.version, this.run.mapId, this.run.id, this.run.seed, start)
   }
 
   home() {
@@ -152,19 +154,31 @@ export class Session {
     this.panel = this.profile.run ? 'pause' : 'debug'
   }
 
-  deliver() {
-    const quest = quests[this.profile.quest]
-    if (!quest || !deliver(this.profile, quest.id)) return
-    this.notify(`${quest.prop}做好啦！米币 +${quest.coins}`)
-    this.carry = undefined
-    this.save()
-  }
-
   buy(id: string) {
     if (!buy(this.profile, id)) return this.notify('米币或材料还不够')
     this.carry = undefined
     this.notify('升级完成，下次出洞生效')
     this.save()
+  }
+
+  selectMap(id: MapId) {
+    if (this.profile.run || id === this.profile.mapId) return
+    this.profile.mapId = id
+    this.toast = ''
+    this.save()
+  }
+
+  buyCard(id: string) {
+    const p = this.profile
+    const card = levelOf(p).gates.find(g => g.id === id)
+    if (!card || p.run || p.cards.includes(id)) return
+    const short = card.price - p.coins
+    if (short > 0) return this.notify(`还差 ${short} 米币，可在仓库出售物品`)
+    this.ask(`花 ${card.price} 米币永久购买${card.name}？`, '确认购买', () => {
+      if (!buyCard(p, id)) return
+      this.notify(`${card.name}已装入卡包`)
+      this.save()
+    })
   }
 
   equipBag(id: BagId) {
@@ -195,10 +209,10 @@ export class Session {
   }
 
   sell(single?: ItemId) {
-    this.ask(single ? `卖掉一份${items[single].name}？` : '卖掉委托所需材料以外的全部物品？', '确认出售', () => {
+    this.ask(single ? `卖掉一份${items[single].name}？` : '卖掉仓库里的全部物品（含升级材料）？', '确认出售', () => {
       const value = sell(this.profile, single)
       if (this.carry && !has(this.profile.stash, this.carry)) this.carry = undefined
-      this.notify(value ? `米币 +${value}` : '没有多余的物品')
+      this.notify(value ? `米币 +${value}` : '仓库里没有可出售的物品')
       if (value) this.save()
     })
   }
@@ -229,7 +243,7 @@ export class Session {
   }
 
   toggleBag(site?: string) {
-    if (!this.active || this.run.owner.mode === 'chase') return
+    if (!this.active || chased(this.run)) return
     if (this.panel === 'bag' && !site) return this.closeBag()
     if (this.run.action && this.run.action.type !== 'search') return
     // Finishing the last search slot must not reset an in-progress drag or rotation.
@@ -252,6 +266,7 @@ export class Session {
 
   selectItem(item?: Item) {
     this.drag = undefined
+    this.lastItemTap = undefined
     this.picked = item?.id
     this.rotated = item ? this.run.layout[item.id]?.rotated ?? false : false
   }
@@ -288,7 +303,7 @@ export class Session {
   interact() {
     if (this.panel !== 'run' || this.mapOpen || this.run.action) return
     const target = this.target
-    if (!target) return this.notify('靠近标记物品、家具、时钟或洞口')
+    if (!target) return this.notify('请靠近搜点、标记物、时钟、门卡或洞口')
     const { id, type } = target
     if (type === 'pickup') {
       const item = this.run.ground.find(g => g.item.id === id)!.item
@@ -296,7 +311,7 @@ export class Session {
       return
     }
     if (type === 'extract') {
-      const exit = map.exits.find(e => e.id === id)!
+      const exit = levelOf(this.run).exits.find(e => e.id === id)!
       const reason = blockedExit(this.run, exit)
       if (reason) return this.notify(reason)
     }
@@ -307,7 +322,7 @@ export class Session {
     if (this.panel !== 'run' || this.run.action || this.mapOpen) return
     const near = nearPassage(this.run)
     if (!near || (type === 'burrow' ? !near.canHide : near.open)) return
-    if (type === 'gnaw' && this.run.owner.mode === 'chase') return this.notify('先甩掉主人再咬！')
+    if (type === 'gnaw' && chased(this.run)) return this.notify('先甩掉追兵再咬！')
     this.commands.push({ type, id: near.p.id })
   }
 
@@ -333,28 +348,15 @@ export class Session {
     if (exchange) {
       if (run.action?.type === 'search') return this.notify('先放在空格，搜完可以交换')
       const label = outgoing.length === 1 ? items[outgoing[0].kind].name : '重叠的所有物品'
-      const hint = this.questNeeds(outgoing) ? '含心愿材料。' : ''
-      this.ask(`${hint}用${label}换入${items[item.kind].name}？`, '确认交换', confirm)
+      this.ask(`用${label}换入${items[item.kind].name}？`, '确认交换', confirm)
     } else confirm()
   }
 
-  private questNeeds(removing: Item[]) {
-    const before = missing(this.profile, this.run.pocket)
-    const after = missing(
-      this.profile,
-      this.run.pocket.filter(i => !removing.includes(i))
-    )
-    return removing.some(i => has(after, i.kind) > has(before, i.kind))
-  }
-
-  drop(item: Item) {
-    const confirm = () => {
-      if (!this.commitPocket({ type: 'drop', id: item.id })) return
-      this.selectItem()
-      this.notify(`${items[item.kind].name}已放在脚边`)
-    }
-    if (this.questNeeds([item])) this.ask('栗子的委托还需要这件材料，确定取出？', '确认取出', confirm)
-    else confirm()
+  drop(item: Item, site?: string) {
+    if (!this.commitPocket({ type: 'drop', id: item.id, site })) return
+    this.selectItem()
+    if (site) this.lootPage = 0
+    this.notify(site ? `${items[item.kind].name}已放回容器` : `${items[item.kind].name}已放在脚边`)
   }
 
   step() {
@@ -380,7 +382,7 @@ export class Session {
       if (this.panel === 'bag') this.closeBag()
       this.prompt = undefined
       this.focus = undefined
-      if (run.owner.mode === 'chase') this.mapOpen = false
+      if (chased(run)) this.mapOpen = false
     } else if (events.open) {
       this.toggleBag(events.open)
     }

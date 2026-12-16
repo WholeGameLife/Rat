@@ -1,6 +1,7 @@
 import { Session } from './app'
-import { hz, map, rules, scenarios } from './core/config'
+import { hz, rules, scenarios } from './core/config'
 import { distance } from './core/grid'
+import { levelOf } from './core/level'
 import { canSee } from './core/perception'
 import { createHost } from './platform/host'
 import { Store } from './platform/store'
@@ -32,7 +33,7 @@ function dim() {
 }
 
 function pausePanel() {
-  ui.sheet(240, 123, 480, 299, '暂歇一下')
+  ui.sheet(240, 123, 480, 299, levelOf(app.run).name + ' · 暂停')
   ui.button(326, 193, 308, 53, '继续觅食', () => app.resume(), 'gold', 23)
   if (__DEBUG__ && app.start !== 'normal') {
     ui.button(326, 264, 308, 50, '重置试玩', () => app.launch(app.start), 'green')
@@ -80,7 +81,7 @@ function draw() {
     }
   } else {
     ui.offset(left, top)
-    drawDen(c, app.time, app.profile.quest)
+    drawDen(c, app.time)
     if (app.panel === 'home') home(ui, app, Math.max(19, edge - left + 12), Math.max(14, menuBottom - top))
     else {
       dim()
@@ -89,7 +90,7 @@ function draw() {
     }
   }
   if (app.toast && app.time < app.toastUntil && !app.mapOpen && app.panel !== 'bag') {
-    const y = app.profile.run ? 144 : 446
+    const y = app.profile.run ? 144 : app.panel === 'maps' ? 402 : 446
     const w = Math.min(570, app.toast.length * 20 + 55)
     box(c, 480 - w / 2, y - 22, w, 44, 18, dark, '#fbba67', 2)
     text(c, app.toast, 480, y, 18, paper, 'center', '', 0, w - 24)
@@ -148,6 +149,7 @@ host.listen({
     const press = ui.hit(x, y)
     if (press) {
       press(id, x, y)
+      if (!app.drag) app.lastItemTap = undefined
       draw()
       return
     }
@@ -156,9 +158,9 @@ host.listen({
       app.stick = { id, x, y, dx: 0, dy: 0 }
       return
     }
-    const [ox, oy] = camera(app.run.pos, screen.width, screen.height, screen.edge)
+    const [ox, oy] = camera(app.run.pos, screen.width, screen.height, screen.edge, app.run)
     const pos = [(x - ox) / tile, (y - oy) / tile]
-    const marker = map.sites.find(s => distance(pos, s.at) < 1.25 && canSee(app.run, s.at))
+    const marker = levelOf(app.run).sites.find(s => distance(pos, s.at) < 1.25 && canSee(app.run, s.at))
     if (marker) app.focus = marker.id
   },
   move(id, px, py) {

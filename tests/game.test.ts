@@ -6,7 +6,7 @@ import { missionSummary } from '../src/core/missions'
 import type { Command, Input, Run } from '../src/core/model'
 import { alertness, inSight, soundPath } from '../src/core/owner'
 import { canSee, explore, inView, known, terrainLight } from '../src/core/perception'
-import { buy, deliver, depart, drawLoot, fresh, sell, settle, trial } from '../src/core/profile'
+import { buy, depart, drawLoot, fresh, sell, settle, trial } from '../src/core/profile'
 import { blockedExit, foundLoot, nearPassage, terminal, tick, travelTime, walkSpeed } from '../src/core/sim'
 import { Store, type StoragePort } from '../src/platform/store'
 
@@ -93,7 +93,7 @@ test('摇杆死区、平手、蹑行与撞墙', () => {
   assert.deepEqual(run.pos, [9, 9])
 })
 
-test('种子 37、零种子回退、委托保底与首晚交付', () => {
+test('种子 37、零种子回退、首次出洞按原始掉落抽取并入仓', () => {
   const draws = drawLoot(cases.randomDraws.seed, 1)
   assert.deepEqual(drawLoot(0, 1), draws)
   for (const [key, expected] of Object.entries(cases.randomDraws.firstBySite)) {
@@ -104,10 +104,7 @@ test('种子 37、零种子回退、委托保底与首晚交付', () => {
   }
   const profile = fresh()
   const run = depart(profile, 37)
-  assert.deepEqual(
-    run.containers.L1.loot.map(i => i.kind),
-    ['lint', 'crumb']
-  )
+  assert.deepEqual(run.containers, draws.containers)
   advance(run, { x: 1 }, 50)
   advance(run, { y: 1 }, 30)
   assert.deepEqual(run.pos, [9, 9])
@@ -118,33 +115,34 @@ test('种子 37、零种子回退、委托保底与首晚交付', () => {
   const result = act(run, { type: 'extract', id: 'A' }, 60)
   assert.equal(result.outcome, 'extracted')
   const receipt = settle(profile, run.id, result.outcome, result.exit)
-  assert.equal(receipt.value, 9)
+  assert.equal(receipt.value, 8)
   assert.equal(settle(profile, run.id, 'timeout'), receipt)
-  assert.equal(deliver(profile, 'Q1'), true)
-  assert.equal(deliver(profile, 'Q1'), false)
-  assert.equal(profile.coins, 15)
-  assert.equal(profile.quest, 1)
-  assert.deepEqual(profile.stash, { lint: 0, crumb: 0 })
+  assert.deepEqual(profile.stash, { crumb: 2 })
+  assert.equal(profile.coins, 0)
 })
 
-test('早餐委托保底只覆盖欠缺的抽位，带入物与仓库余量合算', () => {
+test('旧档清理主线进度，续局保留已经生成的物品，新局按种子抽取', () => {
   const profile = fresh()
-  profile.quest = 1
+  profile.coins = 15
   profile.stash = { oat: 2, cap: 1 }
   const run = depart(profile, 37, 'oat')
-  assert.equal(profile.stash.oat, 1)
-  assert.deepEqual(run.containers, drawLoot(37, run.id).containers)
-  settle(profile, run.id, 'caught')
-  assert.equal(profile.stash.oat, 1)
-  const retry = depart(profile, 37)
-  assert.equal(retry.containers.D2.loot[0].kind, 'oat')
-  assert.deepEqual(retry.containers.K1, drawLoot(37, retry.id).containers.K1)
-  assert.equal(deliver(profile, 'Q2'), false)
-  settle(profile, retry.id, 'abandoned')
-  profile.stash.oat = 2
-  assert.equal(deliver(profile, 'Q2'), true)
-  assert.equal(deliver(profile, 'Q2'), false)
-  assert.equal(profile.coins, 25)
+  run.containers.D1.loot[0].kind = 'cap'
+  Object.assign(profile, { quest: 1 })
+  Object.assign(run, { quest: 1 })
+  const store = new Store(new Memory())
+  assert.ok(store.save(profile))
+  const copy = store.load().profile
+  assert.ok(copy.run)
+  assert.ok(!('quest' in copy) && !('quest' in copy.run))
+  assert.equal(copy.coins, 15)
+  assert.deepEqual(copy.stash, { oat: 1, cap: 1 })
+  assert.deepEqual(copy.run.pocket, run.pocket)
+  assert.deepEqual(copy.run.containers, run.containers)
+  assert.deepEqual(copy.run.mission, run.mission)
+  settle(copy, run.id, 'caught')
+  assert.equal(copy.stash.oat, 1)
+  const retry = depart(copy, 37, 'oat')
+  assert.deepEqual(retry.containers, drawLoot(37, retry.id).containers)
 })
 
 test('点心柜一键搜索，负重只改变移动速度，搜索时长和声距相同', () => {
@@ -195,10 +193,8 @@ test('四种背包都能满载回家，负重影响步行估时，钻洞固定�
         assert.equal(result.exit, 'B')
         assert.equal(settle(profile, run.id, result.outcome, result.exit).value, expected.value)
         if (expected.action === 'keepAll') {
-          assert.equal(profile.stash.cheese, 1)
-          assert.equal(deliver(profile, 'Q3'), true)
-          assert.equal(profile.coins, 70)
-          assert.equal(deliver(profile, 'Q3'), false)
+          assert.deepEqual(profile.stash, { train: 1, thread: 1, cheese: 1 })
+          assert.equal(profile.coins, 0)
         }
       }
     }
@@ -321,11 +317,13 @@ test('移动、松手、暴露中断钻洞，终局冲突只认最高优先级',
   assert.equal(act(run, extract, 60).outcome, 'timeout')
 })
 
-test('仓库批量出售保护委托物，升级逐次生效，失败保留成长', () => {
+test('仓库可单件或全部出售，升级逐次生效，失败保留成长', () => {
   const profile = fresh()
   profile.stash = { lint: 3, crumb: 1, cheese: 2 }
-  assert.equal(sell(profile), 62)
-  assert.deepEqual(profile.stash, { lint: 1, crumb: 1, cheese: 0 })
+  assert.equal(sell(profile, 'lint'), 5)
+  assert.equal(sell(profile), 66)
+  assert.equal(profile.coins, 71)
+  assert.deepEqual(profile.stash, { lint: 0, crumb: 0, cheese: 0 })
   assert.equal(buy(profile, 'U1'), false)
   profile.stash = { lint: 3, ribbon: 2, oat: 2 }
   profile.coins = 135
@@ -413,7 +411,7 @@ test('玻璃珠作为普通收集品带回，旧档的引响事件失效，重�
   const store = new Store(port)
   const profile = fresh()
   profile.stash.marble = 1
-  const run = depart(profile, 37, 'marble')
+  const run = depart(profile, 5, 'marble')
   Object.assign(run, { pending: [{ type: 'marble', id: 'legacy', pos: run.pos, radius: 14, due: 60 }] })
   act(run, { type: 'extract', id: 'A' }, 25)
   assert.equal(store.save(profile), true)

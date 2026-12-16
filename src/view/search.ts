@@ -1,9 +1,8 @@
 import type { BagDrag, Session } from '../app'
-import { has, items, map, price, rarity, rules, slots, type Item } from '../core/config'
+import { items, price, rarity, rules, slots, type Item } from '../core/config'
+import { levelOf } from '../core/level'
 import { lootGrid } from '../core/lootGrid'
-import type { Container } from '../core/model'
 import { bagOf, cellCount, dimensions, insideBag, overlaps, usedCells, type BagId, type Placement } from '../core/pocket'
-import { missing } from '../core/profile'
 import { footstepSignal } from '../core/sensors'
 import type { Screen } from '../platform/host'
 import { hero } from './den'
@@ -30,12 +29,28 @@ const gap = 14
 const panelHeight = 446
 const pageHeight = panelHeight + 60
 const lootWidth = sideWidth - 24
+const doubleTapSeconds = 0.35
+
+function lootPage(app: Session, siteId: string) {
+  const container = app.run.containers[siteId]
+  const loot = app.loot
+  // Keep pending items in their original cells until the search finishes.
+  const pages = container.search ? 1 : Math.max(1, Math.ceil(loot.length / 3))
+  const page = Math.min(app.lootPage, pages - 1)
+  const visible = pages > 1 ? loot.slice(page * 3, page * 3 + 3) : loot
+  const board = pages > 1 ? lootGrid(visible) : container.grid ?? lootGrid(container.loot)
+  const side = Math.max(5, board.cols, board.rows)
+  return { siteId, container, pages, page, visible, board, side }
+}
+
+type LootPage = ReturnType<typeof lootPage>
 
 function layout(app: Session, screen: Screen) {
   const { mask } = bagOf(app.run.bag)
   const cols = mask[0].length
   const rows = mask.length
-  const pageWidth = statusWidth + gap + packWidth + (app.site ? gap + sideWidth : 0)
+  const loot = app.site ? lootPage(app, app.site) : undefined
+  const pageWidth = statusWidth + gap + packWidth + (loot ? gap + sideWidth : 0)
   const availableWidth = screen.width - 2 * screen.edge - 24
   const availableHeight = screen.height - screen.menuBottom - 20
   const zoom = Math.min(1, availableWidth / pageWidth, availableHeight / pageHeight)
@@ -44,11 +59,13 @@ function layout(app: Session, screen: Screen) {
   const packX = x + statusWidth + gap
   const sideX = packX + packWidth + gap
   const panelY = y + 60
-  // The pocket stays put when a tile is selected, rotated, revealed or removed.
-  const size = Math.floor((packWidth - 32) / Math.max(cols, rows))
+  // Both boards and their hit zones use the largest cell that fits both panels.
+  const packSize = Math.floor((packWidth - 32) / Math.max(cols, rows))
+  const size = loot ? Math.min(packSize, Math.floor(lootWidth / loot.side)) : packSize
   const left = packX + (packWidth - size * cols) / 2
-  const top = panelY + (panelHeight - size * rows) / 2 - 4
-  return { x, y, pageWidth, packX, sideX, panelY, cols, rows, size, left, top, zoom }
+  const centerY = panelY + panelHeight / 2 - 4
+  const top = centerY - size * rows / 2
+  return { x, y, pageWidth, packX, sideX, panelY, cols, rows, size, left, top, zoom, centerY, loot }
 }
 
 type Grid = ReturnType<typeof layout>
@@ -60,9 +77,9 @@ function gridPoint(grid: Grid, x: number, y: number) {
   }
 }
 
-function startDrag(app: Session, item: Item, id: number, x: number, y: number, grabX = 0.5, grabY = 0.5) {
+export function startDrag(app: Session, item: Item, id: number, x: number, y: number, grabX = 0.5, grabY = 0.5) {
   if (app.picked !== item.id) app.selectItem(item)
-  app.drag = { id, startX: x, startY: y, x, y, grabX, grabY, moved: false }
+  app.drag = { id, startTime: app.time, startX: x, startY: y, x, y, grabX, grabY, moved: false }
 }
 
 export function dragItem(drag: BagDrag, x: number, y: number) {
@@ -83,12 +100,22 @@ function dropTarget(grid: Grid, drag: BagDrag, item: Item, rotated: boolean): Pl
 
 export function endDrag(app: Session, screen: Screen, x: number, y: number, cancel: boolean) {
   const drag = app.drag
+  const lastTap = app.lastItemTap
   app.drag = undefined
+  app.lastItemTap = undefined
   if (cancel || !drag || app.panel !== 'bag') return
   dragItem(drag, x, y)
-  if (!drag.moved) return
   const item = app.bagSelection
   if (!item) return
+  if (!drag.moved) {
+    if (app.time - drag.startTime > doubleTapSeconds) return
+    if (lastTap?.id !== item.id || app.time - lastTap.time > doubleTapSeconds) {
+      app.lastItemTap = { id: item.id, time: app.time }
+      return
+    }
+    if (app.run.layout[item.id]) return app.drop(item, app.site)
+    return app.take(item, app.site)
+  }
   const at = dropTarget(layout(app, screen), drag, item, app.rotated)
   if (at) app.placeItem(item, at)
 }
@@ -135,15 +162,14 @@ function concealed(c: Ctx, tile: Tile, active: boolean) {
   c.restore()
 }
 
-function scanning(c: Ctx, tile: Tile, time: number, progress: number) {
-  const { x, y, width, height, cx, cy, size } = tile
+function scanning(c: Ctx, tile: Tile, time: number) {
+  const { width, height, cx, cy, size } = tile
   const phase = time * 7
   const shortSide = Math.min(width, height)
   const travel = Math.min(1, shortSide / (2 * size))
   const mx = cx + 13 * travel * Math.sin(phase)
   const my = cy + 10 * travel * Math.cos(phase * 1.6)
   magnifier(c, mx, my, Math.min(1.4, shortSide / 62), 0.18 * Math.cos(phase))
-  box(c, x + 4, y + height - 6, (width - 8) * progress, 3, 1.5, '#a5f0eb')
 }
 
 function gridLines(c: Ctx, tile: Tile, color: string) {
@@ -185,14 +211,9 @@ function revealed(ui: UI, app: Session, tile: Tile, item: Item) {
   const age = app.lastFind?.id === item.id ? app.time - app.lastFind.time : Infinity
   const u = Math.min(1, age / (0.32 + grade * 0.13))
   const pop = Math.sin(Math.PI * u)
-  const need = has(missing(app.profile, app.run.pocket), item.kind)
   c.save()
   if (picked && app.drag?.moved) c.globalAlpha = 0.5
   itemCard(c, tile, item, picked, false, pop)
-  if (need) {
-    oval(c, x + width - 10, y + 10, 10, 10, '#9c3932', '#ffe7ae', 1.5)
-    text(c, '需', x + width - 10, y + 10, 13, paper)
-  }
   if (u < 1) {
     const count = 4 + grade * 3
     const radius = Math.min(width, height) * (0.15 + 0.48 * u)
@@ -264,11 +285,11 @@ function drawGrid(c: Ctx, left: number, top: number, cols: number, rows: number,
   }
 }
 
-function lootBoard(ui: UI, app: Session, container: Container, visible: Item[], left: number, top: number) {
-  const scan = container.search
-  const board = container.grid ?? lootGrid(scan ? container.loot : visible)
-  const side = Math.max(5, board.cols, board.rows)
-  const size = lootWidth / side
+function lootBoard(ui: UI, app: Session, grid: Grid, loot: LootPage) {
+  const { container, visible, board, side } = loot
+  const { size, sideX, centerY } = grid
+  const left = sideX + (sideWidth - side * size) / 2
+  const top = centerY - side * size / 2
   drawGrid(ui.c, left, top, side, side, size)
   const tileAt = (id: string): Tile => {
     const cell = board.cells[id]
@@ -276,23 +297,21 @@ function lootBoard(ui: UI, app: Session, container: Container, visible: Item[], 
   }
   for (const item of visible) revealed(ui, app, tileAt(item.id), item)
 
+  const scan = container.search
   if (!scan) return
   // Completed items may already have left the container. Pending IDs keep their original cells.
   for (let i = scan.done; i < scan.order.length; i++) {
     concealed(ui.c, tileAt(scan.order[i]), i === scan.done)
   }
-  const action = app.run.action
-  if (!action?.revealAt) return
-  const start = action.revealAt[scan.done - 1] ?? 0
-  const end = action.revealAt[scan.done]
-  scanning(ui.c, tileAt(scan.order[scan.done]), app.time, (action.elapsed - start) / (end - start))
+  if (!app.run.action?.revealAt) return
+  scanning(ui.c, tileAt(scan.order[scan.done]), app.time)
 }
 
-function finds(ui: UI, app: Session, grid: Grid, siteId: string) {
+function finds(ui: UI, app: Session, grid: Grid) {
+  if (!grid.loot) return
   const c = ui.c
-  const { run, loot } = app
-  const site = map.sites.find(s => s.id === siteId)!
-  const container = run.containers[siteId]
+  const { siteId, container, pages, page } = grid.loot
+  const site = levelOf(app.run).sites.find(s => s.id === siteId)!
   const { search, loot: contents } = container
   const { sideX: x, panelY: y } = grid
   const cy = y + 32
@@ -305,11 +324,7 @@ function finds(ui: UI, app: Session, grid: Grid, siteId: string) {
   const countLabel = search?.order.length === contents.length ? '共' : '剩余'
   text(c, `${countLabel} ${contents.length} 件`, right - 21, cy, 17, '#fffaf1', 'right')
 
-  // Exchanging one find for several items can fill extra pages after the search.
-  const pages = search ? 1 : Math.ceil(loot.length / 3)
-  const page = Math.min(app.lootPage, Math.max(0, pages - 1))
-  const visible = pages > 1 ? loot.slice(page * 3, page * 3 + 3) : loot
-  lootBoard(ui, app, container, visible, x + 12, y + 74)
+  lootBoard(ui, app, grid, grid.loot)
   const footer = y + panelHeight - 40
   text(c, site.name, x + 18, footer, 18, paper, 'left')
   if (search) {
@@ -324,7 +339,7 @@ function finds(ui: UI, app: Session, grid: Grid, siteId: string) {
       stroke(c, ink, 3, [cx - 4 * dir, footer - 7], [cx + 4 * dir, footer], [cx - 4 * dir, footer + 7])
       if (enabled) ui.zone(cx - 24, footer - 24, 48, 48, () => {
         app.lootPage = next
-        if (app.picked && !run.layout[app.picked]) app.selectItem()
+        if (app.picked && !app.run.layout[app.picked]) app.selectItem()
       })
     }
   } else if (!contents.length) {
@@ -441,7 +456,7 @@ export function bag(ui: UI, app: Session, screen: Screen) {
     header(ui, app, grid)
     character(ui, app, grid, item)
     pocket(ui, app, grid)
-    if (app.site) finds(ui, app, grid, app.site)
+    finds(ui, app, grid)
     if (item && app.drag?.moved) preview(ui.c, app, grid, app.drag, item)
   })
 }

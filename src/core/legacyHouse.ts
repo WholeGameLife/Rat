@@ -1,5 +1,5 @@
 import { map, owner, type Vec } from './config'
-import { blocked, center, emptyExploration, exploredCell, index, mouseTerrain, same } from './grid'
+import { blocked, center, emptyExploration, exploredCell, index, mouseTerrain, same, type Terrain } from './grid'
 import type { Run } from './model'
 import { explore, restoreTrail } from './perception'
 
@@ -24,7 +24,7 @@ function axis(last: number, insertions: Record<number, number>) {
 const horizontal = axis(72, { 12: 2, 17: 4, 28: 2, 54: 4, 63: 2, 68: 2 })
 const vertical = axis(56, { 12: 3, 16: 2, 31: 1, 34: 1, 37: 1, 38: 1, 54: 1 })
 
-function relocate(pos: Vec, terrain?: Uint8Array): Vec {
+function relocate(pos: Vec, terrain?: Terrain): Vec {
   const x = horizontal.translate(pos[0])
   const y = vertical.translate(pos[1])
   if (!Number.isFinite(x + y)) return center(map.spawn)

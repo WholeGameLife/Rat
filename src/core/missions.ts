@@ -1,5 +1,6 @@
-import { frames, hz, items, map, rules, xorshift32, type ItemId, type Vec } from './config'
-import { center, distance, roomAt, visible } from './grid'
+import { frames, hz, items, rules, xorshift32, type ItemId, type Vec } from './config'
+import { center, distance, mouseTerrain, roomAt, visible } from './grid'
+import { house } from './level'
 import type { Events, Ground, Run } from './model'
 
 type FindPoint = { at: Vec; kind: ItemId; id: string; found: boolean }
@@ -9,11 +10,10 @@ export type MissionSummary = { type: Mission['type']; progress: number; goal: nu
 
 const tuning = rules.mission
 const guardFrames = frames(tuning.guardSec)
-const locations = Object.values(map.rooms).map(room => map.missionSpots.filter(at => roomAt(at) === room))
 const collectibles: ItemId[] = ['marble', 'cap', 'berry', 'oat', 'peanut', 'cheese', 'stamp']
 
 // Continue from a copy of the loot draw state. Spread the points across different rooms.
-export function spawnMission(random: number, runId: number, ground: Ground[]): Mission {
+export function spawnMission(random: number, runId: number, ground: Ground[], map = house): Mission {
   function roll() {
     random = xorshift32(random || rules.seedFallback)
     return random / 2 ** 32
@@ -22,7 +22,9 @@ export function spawnMission(random: number, runId: number, ground: Ground[]): M
     return pool.splice(Math.floor(roll() * pool.length), 1)[0]
   }
   const guard = roll() < 0.5
-  const rooms = [...locations]
+  const rooms = Object.values(map.rooms)
+    .map(room => map.missionSpots.filter(at => roomAt(at, map) === room))
+    .filter(spots => spots.length > 0)
   const spots = Array.from({ length: tuning.points }, () => {
     const room = draw(rooms)
     return center(room[Math.floor(roll() * room.length)])
@@ -66,7 +68,7 @@ export function updateGuard(run: Run, events: Events) {
   const mission = run.mission
   if (mission.type !== 'guard' || mission.points.some(p => p.elapsed >= guardFrames)) return
   for (const point of mission.points) {
-    if (distance(run.pos, point.at) <= tuning.guardRadius && visible(run.pos, point.at)) {
+    if (distance(run.pos, point.at) <= tuning.guardRadius && visible(run.pos, point.at, mouseTerrain(run))) {
       if (++point.elapsed === guardFrames) {
         events.notice = completed
         events.save = true

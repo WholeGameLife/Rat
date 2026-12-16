@@ -6,17 +6,16 @@ import {
   itemIds,
   items,
   kinds,
-  map,
   poolOf,
-  quests,
   rules,
   scenarios,
   slots,
   upgrades,
   type ItemId,
 } from '../core/config'
+import { levelOf } from '../core/level'
 import { bagOf, bags, cellCount, dimensions, usedCells } from '../core/pocket'
-import { missing } from '../core/profile'
+import { departureBoard } from './departure'
 import { gearPanel, gearSlots } from './gear'
 import {
   box,
@@ -63,8 +62,6 @@ export function coins(c: Ctx, amount: number, x: number, y: number) {
   text(c, `${amount}`, x + 64, y, 20, gold)
 }
 
-const verbs = ['铺床', '摆早餐', '拼火车']
-const hints = ['客厅 · 沙发坐垫', '餐厅 · 餐桌与谷物袋，厨房 · 米桶', '儿童房 · 玩具箱与手工柜']
 const weightHint = `总重量达到 ${rules.heavyFromSlots} 时，移速降低 ${Math.round((1 - rules.heavySpeedFactor) * 100)}%`
 
 function itemSize(kind: ItemId) {
@@ -75,8 +72,6 @@ function itemSize(kind: ItemId) {
 export function home(ui: UI, app: Session, edge: number, top: number) {
   const { c } = ui
   const p = app.profile
-  const q = quests[p.quest]
-  const ready = q && !kinds(missing(p)).length
   const preview = __DEBUG__ && app.start !== 'normal'
   coins(c, p.coins, edge, 34)
   const right = 960 - edge
@@ -107,61 +102,33 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
       17
     )
   }
-  local(c, 245, 279, 1, 0.012)
-  box(c, -161, -52, 322, 115, 18, '#3118299e')
-  box(c, -161, -56, 322, 111, 18, '#d5823e', ink, 4)
-  box(c, -161, -59, 322, 109, 18, gradient(c, -59, 50, '#fff1c1', '#ffdb98'), ink, 3)
-  c.setLineDash?.([5, 4])
-  box(c, -154, -52, 308, 95, 12, '', '#d58f53', 1.5)
-  c.setLineDash?.([])
-  for (const x of [-133, 133]) oval(c, x, -42, 4, 4, '#bd652f', '#804021', 1.5)
-  box(c, -83, -70, 166, 33, 11, '#a44331', ink, 2.4)
-  text(c, q ? '栗子的心愿' : '栗子的收藏架', 0, -53, 18, paper)
-  text(c, q?.name ?? `收集进度  ${kinds(p.collection).length} / ${itemIds.length}`, 0, -13, 24, ink)
-  if (q && !ready) {
-    const need = kinds(q.need)
-    need.forEach((kind, i) => {
-      const x = -65 + i * 133
-      itemIcon(c, kind, x - 39, 21, 0.78)
-      text(
-        c,
-        `${items[kind].name} ${has(p.stash, kind)}/${has(q.need, kind)}`,
-        x - 19,
-        22,
-        16,
-        '#743527',
-        'left',
-        '',
-        0,
-        94
-      )
-    })
-  } else if (ready) {
-    text(c, `材料齐了  ·  ${verbs[p.quest]}获得 ${q.coins} 米币`, 0, 23, 16, '#854928')
-  } else text(c, `单趟最高收获   ${p.best?.value ?? 0} 米币`, 0, 23, 17, '#71392b')
-  c.restore()
-  if (ready) ui.zone(84, 217, 322, 117, () => app.deliver())
-  else if (q) ui.zone(84, 217, 322, 117, () => app.notify(hints[p.quest]))
-  const label = ready ? verbs[p.quest] : preview ? '重玩本局' : '出 洞'
+  const label = preview ? '重玩本局' : '出 洞'
   const x = 245
-  const y = 392 + Math.sin(app.time * 2.8) * 1.5
-  const w = ready ? 222 : 245
+  const y = 303 + Math.sin(app.time * 2.8) * 1.5
+  const w = 245
   box(c, x - w / 2 - 3, y - 33, w + 6, 78, 36, '#4b2026a3')
   box(c, x - w / 2, y - 31, w, 71, 34, '#cb5316', ink, 4)
   box(c, x - w / 2, y - 33, w, 66, 33, gradient(c, y - 34, y + 32, '#ffeb79', '#ffc934', '#ff9f1d'), ink, 4)
   box(c, x - w / 2 + 5, y - 28, w - 10, 55, 29, '', '#fff7a0', 2.5)
   stroke(c, '#fff9c3', 4, [x - w / 2 + 19, y - 14], [x - w / 2 + 22, y - 20, x - w / 2 + 30, y - 21])
-  paw(c, x - (preview && !ready ? 78 : 67), y, 1.06, '#9f451c')
+  paw(c, x - (preview ? 78 : 67), y, 1.06, '#9f451c')
   text(c, label, x + 1, y, 32, '#6f2919', 'center', '#ffed92', 3, 120)
   stroke(c, '#923619', 5, [x + 70, y - 8], [x + 79, y], [x + 70, y + 8])
   spark(c, x + w / 2 - 7, y - 24, 9)
-  ui.zone(x - w / 2, y - 33, w, 71, () => (ready ? app.deliver() : app.launch(app.start, app.carry)))
-  if (ready && !preview) {
-    ui.button(372, 371, 75, 41, '出洞', () => app.launch('normal', app.carry), 'plain', 18)
+  const choose = () => {
+    if (preview) return app.launch(app.start, app.carry)
+    app.toast = ''
+    app.panel = 'maps'
   }
+  ui.zone(x - w / 2, y - 33, w, 71, choose)
   if (app.carry)
-    text(c, `带入${items[app.carry].name}  ·  ${itemSize(app.carry)}`, 245, 348, 16, paper, 'center', ink, 4)
+    text(c, `带入${items[app.carry].name}  ·  ${itemSize(app.carry)}`, x, 420, 16, paper, 'center', ink, 4)
   if (!preview) {
+    box(c, x - 125, 357, 250, 40, 18, '#43232eea', '#d78e54', 2)
+    text(c, levelOf(p).name, x - 52, 377, 18, paper)
+    stroke(c, '#b57751', 1.5, [x + 7, 368], [x + 7, 386])
+    text(c, '选图与购卡', x + 65, 377, 17, gold)
+    ui.zone(x - 126, 350, 252, 55, choose)
     gearSlots(ui, app, right, top)
     for (const [i, name] of ['仓库', '图鉴', '升级'].entries()) {
       const a = 118 + i * 127
@@ -301,11 +268,12 @@ function inventory(ui: UI, app: Session) {
   })
   const kind = app.selected
   if (album) {
+    const map = levelOf(p)
     const sources = kind ? map.sites.filter(s => kind in poolOf(s).weights).map(s => s.name) : []
     text(c, kind ? `${items[kind].name}  ·  ${itemSize(kind)}` : '点一点，看看它们藏在哪里', 480, 383, 20, ink)
     text(
       c,
-      sources.length ? `藏在：${sources.join('、')}` : `单趟纪录   ${p.best?.value ?? 0} 米币`,
+      sources.length ? `${map.name}  ·  ${sources.slice(0, 5).join('、')}${sources.length > 5 ? '等' : ''}` : `单趟纪录   ${p.best?.value ?? 0} 米币`,
       480,
       431,
       19,
@@ -340,7 +308,7 @@ function inventory(ui: UI, app: Session) {
     owned ? 'green' : 'off'
   )
   ui.button(374, 418, 212, 46, '卖掉一件', () => app.sell(kind), owned ? 'gold' : 'off')
-  ui.button(621, 418, 212, 46, '出售委托外物品', () => app.sell(), 'plain')
+  ui.button(621, 418, 212, 46, '全部出售', () => app.sell(), 'plain')
 }
 
 function workshop(ui: UI, app: Session) {
@@ -389,6 +357,11 @@ export function homePanel(ui: UI, app: Session) {
     app.panel = 'home' as const
   }
   if (app.panel === 'album' || app.panel === 'stash') return inventory(ui, app)
+  if (app.panel === 'maps') {
+    ui.sheet(48, 31, 864, 473, '选择地图', close)
+    coins(c, app.profile.coins, 80, 55)
+    return departureBoard(ui, app)
+  }
   if (app.panel === 'upgrades') return workshop(ui, app)
   if (app.panel === 'shop') return shop(ui, app, close)
   if (app.panel === 'gear') {
@@ -400,11 +373,11 @@ export function homePanel(ui: UI, app: Session) {
     ui.sheet(134, 53, 692, 430, '出洞指南', close)
     const list = [
       '左手轻推蹑行，按住冲刺加速。',
-      '绿色脚印显示主人走过的路线，音纹指向他的脚步声。',
+      '绿色脚印标出巡逻轨迹，音纹指向最近的脚步声。',
       '点「背包」看状态和装备，搜到的物品可拖入中间的空格。',
       `物品按尺寸占格。${weightHint}。`,
-      '钻进沙发或枕垫躲藏。靠近门牙标记能咬出双向鼠道。',
-      '咬得越多，主人看得越远、听得越清、跑得越快。',
+      '能钻进软垫躲藏。咬开鼠道会激怒巡逻的人。',
+      '在选图页买钥匙卡，靠近同号门刷卡能开捷径或珍藏室。',
       `地图每局刷新任务，找齐标记物或在任一圈内连续驻守 ${rules.mission.guardSec} 秒。`,
       `在出口长按回家。完成本局任务并回窝可得 ${rules.mission.coins} 米币。`,
     ]
@@ -413,22 +386,29 @@ export function homePanel(ui: UI, app: Session) {
       text(c, s, 213, 121 + 39 * i, 19, ink, 'left', '', 0, 580)
     })
     if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   Q 钻入   R 咬   B 背包   M 地图', 480, 438, 16, '#964a29')
-    else text(c, '在鼠窝点选心愿，查看材料的常见位置。', 480, 438, 17, '#91432b')
+    else text(c, '搜索时，双击物品可装入背包或放回当前容器。', 480, 438, 17, '#91432b')
   }
   if (__DEBUG__ && app.panel === 'debug') {
-    ui.sheet(108, 91, 744, 352, config.slice.name, close)
-    text(c, '使用临时仓库，每次重玩都会重置。', 480, 166, 19, ink)
+    ui.sheet(108, 72, 744, 396, config.slice.name, close)
+    text(c, '使用临时仓库，每次重玩都会重置。', 480, 143, 19, ink)
     const labels = ['墙洞出发', '点心柜', '厨房窄缝', '宝贝匣', '沙发坐垫', '红装试玩']
     scenarios.forEach((start, i) => {
+      if (start === 'hotelGate' || start === 'metroGate') {
+        const hotel = start === 'hotelGate'
+        const x = hotel ? 133 : 490
+        const label = hotel ? '铃兰大酒店 · H1 传菜口' : '旧城地下线 · M2 失物库'
+        ui.button(x, 301, 337, 58, label, () => app.launch(start), hotel ? 'gold' : 'green', 21)
+        return
+      }
       const x = 133 + 117 * i
       const color = start === 'sensors' ? 'red' : start === 'treasure' || start === 'sofa' ? 'gold' : 'green'
-      ui.button(x, 205, 108, 58, labels[i], () => app.launch(start), color, 20)
+      ui.button(x, 174, 108, 58, labels[i], () => app.launch(start), color, 20)
       const data = config.slice[start]
       const load = data.slots.reduce((n, kind) => n + items[kind as ItemId].slots, 0)
-      text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 54, 295, 15, ink, 'center', '', 0, 106)
+      text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 54, 259, 15, ink, 'center', '', 0, 106)
     })
-    text(c, '宝贝匣可逐件翻找，沙发坐垫可钻入藏身、咬通穿行。', 480, 349, 17, '#924c32')
-    text(c, `${weightHint}，两个出口都能回家。`, 480, 388, 17, '#924c32')
+    text(c, '两个新起点均配齐本图钥匙卡，可探索整张地图。', 480, 397, 18, ink)
+    text(c, __WEB__ ? '按 E 刷卡，向上穿过小门。' : '点「刷卡」，向上穿过小门。', 480, 429, 17, '#924c32')
   }
 }
 
@@ -436,11 +416,12 @@ export function receipt(ui: UI, app: Session) {
   const c = ui.c
   const r = app.profile.receipt!
   const ok = r.outcome === 'extracted'
-  const titles = { extracted: '平安回窝', caught: '被主人捉住了', timeout: '时间到了', abandoned: '放弃了本局' }
+  const map = levelOf(r)
+  const titles = { extracted: '平安回窝', caught: `被${map.keeper}捉住了`, timeout: '时间到了', abandoned: '放弃了本局' }
   const groups = [...new Set(r.items.map(item => item.kind))]
   const compact = groups.length > 7
   const width = compact ? 774 : 650
-  ui.sheet(480 - width / 2, 72, width, 398, titles[r.outcome])
+  ui.sheet(480 - width / 2, 72, width, 398, `${map.name} · ${titles[r.outcome]}`)
   const result = ok ? `从 ${r.exit} 带回` : '丢失'
   const label = `${result} ${r.items.length} 件  ·  占 ${usedCells(r.items)} 格  ·  负重 ${slots(r.items)}`
   text(c, ok ? `${label}  ·  新收获 ${r.value} 米币` : label, 480, 151, 21, ink)
@@ -464,20 +445,5 @@ export function receipt(ui: UI, app: Session) {
     text(c, `${label}   ·   ${bonus}`, 480, 340, 18, coins ? '#247863' : '#a14431')
   }
   ui.button(209, 369, 246, 57, '回鼠窝', () => app.home(), 'plain', 22)
-  const ready = quests[app.profile.quest] && !kinds(missing(app.profile)).length
-  ui.button(
-    505,
-    369,
-    246,
-    57,
-    ready ? '回窝交付' : '再跑一趟',
-    () => {
-      if (ready) {
-        app.home()
-        if (!app.error) app.deliver()
-      } else app.launch(app.start)
-    },
-    'gold',
-    22
-  )
+  ui.button(505, 369, 246, 57, '再跑一趟', () => app.launch(app.start), 'gold', 22)
 }

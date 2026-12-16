@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "designVersion": "0.4",
+  "designVersion": "0.5",
   "title": "鼠鼠满兜",
   "units": {
     "distance": "步",
@@ -49,11 +49,8 @@
       "pause"
     ],
     "stashLimit": null,
-    "protectedQuestItems": true,
-    "questGuarantee": "先把带入物移出仓库，再用仓库余量加带入数计算缺口。按 siteOrder 顺序，以 fixedFirst 数组下标对应抽位，仅覆盖尚有缺口的物品，每次扣减一件缺口。",
     "seedFallback": 37,
     "groundPickupSec": 0,
-    "questAutoAdvance": false,
     "rarityPriceFloors": [
       0,
       10,
@@ -90,27 +87,15 @@
     "interactionPriority": [
       "extract",
       "pickup",
+      "unlock",
       "timer",
       "search"
     ],
     "extractHoldResetOnInterrupt": true,
     "persistentCollection": true,
     "keepUpgradesOnFailure": true,
-    "routeHints": [
-      {
-        "questId": "Q3",
-        "afterOpen": "R2",
-        "ifSiteContains": {
-          "site": "K3",
-          "item": "cheese"
-        },
-        "oncePerRun": true,
-        "hint": "厨房飘来一股奶酪香。"
-      }
-    ],
     "lowFoodFlashAt": 20,
     "chaseCancelsPanel": true,
-    "questProtectBulkSale": true,
     "numericUnitsPerPoint": 300,
     "tickRounding": "ceil",
     "recordMode": "highestExtractedSiteLootValue",
@@ -936,75 +921,6 @@
       }
     }
   },
-  "quests": [
-    {
-      "id": "Q1",
-      "name": "给栗子铺床",
-      "need": {
-        "lint": 1,
-        "crumb": 1
-      },
-      "coins": 15,
-      "prop": "火柴盒小床",
-      "fixedFirst": {
-        "L1": [
-          "lint",
-          "crumb"
-        ]
-      },
-      "siteOrder": [
-        "L1"
-      ]
-    },
-    {
-      "id": "Q2",
-      "name": "两份早饭",
-      "need": {
-        "oat": 2,
-        "cap": 1
-      },
-      "coins": 25,
-      "prop": "瓶盖早餐桌",
-      "fixedFirst": {
-        "D1": [
-          "cap"
-        ],
-        "D2": [
-          "oat"
-        ],
-        "K1": [
-          "oat"
-        ]
-      },
-      "siteOrder": [
-        "D1",
-        "D2",
-        "K1"
-      ]
-    },
-    {
-      "id": "Q3",
-      "name": "开往枕头山",
-      "need": {
-        "train": 1,
-        "thread": 1
-      },
-      "coins": 70,
-      "prop": "床头小火车",
-      "fixedFirst": {
-        "R1": [
-          "train"
-        ],
-        "R2": [
-          "thread"
-        ]
-      },
-      "siteOrder": [
-        "R1",
-        "R2"
-      ]
-    }
-  ],
   "upgrades": [
     {
       "id": "U1",
@@ -1048,24 +964,34 @@
   ],
   "slice": {
     "name": "场景试玩",
+    "hotelGate": {
+      "at": [62, 73],
+      "seed": 37,
+      "elapsedSec": 0,
+      "slots": []
+    },
+    "metroGate": {
+      "at": [123, 24],
+      "seed": 37,
+      "elapsedSec": 0,
+      "slots": [],
+      "lostPropertyWaypoint": 4
+    },
     "sensors": {
       "at": [67, 12],
       "seed": 37,
-      "activeQuestId": "Q3",
       "elapsedSec": 0,
       "slots": []
     },
     "sofa": {
       "at": [10, 9],
       "seed": 37,
-      "activeQuestId": "Q1",
       "elapsedSec": 0,
       "slots": []
     },
     "treasure": {
       "at": [24, 59],
       "seed": 37,
-      "activeQuestId": "Q3",
       "elapsedSec": 0,
       "slots": [],
       "fixedLoot": { "Z3": ["train", "crumb", "berry"] }
@@ -1121,7 +1047,6 @@
       "sinceLastSprintSec": 10,
       "exposure": 0,
       "remainingSec": 75,
-      "activeQuestId": "Q3",
       "usedTimers": [],
       "seed": 37,
       "warehouse": {},
@@ -1130,16 +1055,11 @@
       "ownerPauseSec": 0,
       "activeAction": null,
       "upgrades": [],
-      "coins": 0,
-      "completedQuests": [
-        "Q1",
-        "Q2"
-      ]
+      "coins": 0
     },
     "settings": {
       "upgrades": [],
       "fixedLootReplacesAllDraws": true,
-      "applyQuestGuarantees": false,
       "profileStore": "temporary",
       "resetOnRestart": true
     },
@@ -1172,7 +1092,6 @@
       "sinceLastSprintSec": 10,
       "exposure": 0,
       "remainingSec": 120,
-      "activeQuestId": "Q3",
       "usedTimers": [],
       "seed": 37,
       "warehouse": {},
@@ -1181,21 +1100,12 @@
       "ownerPauseSec": 0,
       "activeAction": null,
       "upgrades": [],
-      "coins": 0,
-      "completedQuests": [
-        "Q1",
-        "Q2"
-      ]
+      "coins": 0
     },
     "entry": {
       "at": [
         4,
         6
-      ],
-      "activeQuestId": "Q3",
-      "completedQuests": [
-        "Q1",
-        "Q2"
       ],
       "seed": 7,
       "warehouse": {},
@@ -1304,7 +1214,6 @@
     ],
     "randomDraws": {
       "seed": 37,
-      "mode": "beforeGuarantees",
       "firstBySite": {
         "D1": [
           "berry",
@@ -1326,46 +1235,6 @@
       }
     }
   },
-  "postgame": {
-    "enabled": false,
-    "unlockAfter": "Q3",
-    "rotation": "onClaim",
-    "requireSingleRun": true,
-    "allowedOrigin": [
-      "site"
-    ],
-    "claimBeforeStashMerge": true,
-    "declineAction": "stashAndKeepOrder",
-    "orders": [
-      {
-        "id": "W1",
-        "name": "沙发野餐",
-        "need": {
-          "crumb": 1,
-          "cap": 1
-        },
-        "coins": 16
-      },
-      {
-        "id": "W2",
-        "name": "滚珠小赛道",
-        "need": {
-          "marble": 1,
-          "wheel": 1
-        },
-        "coins": 35
-      },
-      {
-        "id": "W3",
-        "name": "给栗子的夜宵",
-        "need": {
-          "cheese": 1,
-          "berry": 1
-        },
-        "coins": 60
-      }
-    ]
-  },
   "save": {
     "schemaVersion": 1,
     "keys": [
@@ -1384,7 +1253,6 @@
       "consume",
       "armTimer",
       "settle",
-      "quest",
       "sale",
       "upgrade",
       "hide"

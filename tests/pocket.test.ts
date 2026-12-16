@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Session } from '../src/app'
-import { frames, itemIds, map, slots } from '../src/core/config'
+import { frames, itemIds, map, slots, type Item } from '../src/core/config'
 import { bags, cellCount, dimensions, firstFit, fits, insideBag, usedCells } from '../src/core/pocket'
 import { buy, depart, equipBag, fresh, restoreProfile, settle } from '../src/core/profile'
 import { blockedExit, tick, walkSpeed } from '../src/core/sim'
 import { Store } from '../src/platform/store'
+import { dragItem, endDrag, startDrag } from '../src/view/search'
 
 function searchCushion(t: TestContext) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, '__DEBUG__')
@@ -16,7 +17,7 @@ function searchCushion(t: TestContext) {
   })
   const data = new Map<string, string>()
   const app = new Session(new Store({ read: key => data.get(key) ?? null, write: (key, value) => data.set(key, value) }))
-  depart(app.profile, 37).pos = [9, 9]
+  depart(app.profile, 5).pos = [9, 9]
   app.panel = 'run'
   app.interact()
   for (let i = 0; i < 24; i++) app.step()
@@ -44,11 +45,78 @@ test('搜索中放置已揭晓物品并在同帧关包，下一帧入袋、停�
   assert.deepEqual(box.loot, [hidden])
 })
 
+const screen = { width: 960, height: 540, scale: 1, ratio: 1, edge: 0, menuBottom: 0 }
+
+function tapItem(app: Session, item: Item) {
+  app.time += 0.1
+  startDrag(app, item, 1, 700, 200)
+  endDrag(app, screen, 700, 200, false)
+}
+
+test('满包双击保留原物品，双击放回普通物品后可立即装袋并继续搜索', t => {
+  const app = searchCushion(t)
+  const run = app.run
+  const box = run.containers.L1
+  const [first, hidden] = box.loot
+  const hiddenCell = { ...box.grid!.cells[hidden.id] }
+  for (let i = 0; i < 4; i++) {
+    const item: Item = { id: 'block-' + i, kind: 'block' }
+    run.layout[item.id] = firstFit(run, item)!
+    run.pocket.push(item)
+  }
+  tapItem(app, first)
+  tapItem(app, first)
+  assert.match(app.toast, /空位不够/)
+  assert.deepEqual(box.loot, [first, hidden])
+  const block = run.pocket[0]
+  const free = run.layout[block.id]
+  tapItem(app, block)
+  assert.equal(run.pocket.length, 4)
+  tapItem(app, block)
+  assert.equal(app.prompt, undefined)
+  assert.equal(run.layout[block.id], undefined)
+  assert.ok(box.grid!.cells[block.id])
+  assert.deepEqual(app.loot, [block, first])
+  assert.ok(!run.ground.some(g => g.item.id === block.id))
+  tapItem(app, first)
+  tapItem(app, first)
+  assert.deepEqual(run.layout[first.id], free)
+  assert.deepEqual(box.grid!.cells[hidden.id], hiddenCell)
+  assert.deepEqual(app.loot, [block])
+  for (let i = 0; i < 24; i++) app.step()
+  assert.deepEqual(app.loot, [block, hidden])
+})
+
+test('慢点、取消和拖动会打断双击，单独开包双击普通物品只放下一次', t => {
+  const app = searchCushion(t)
+  const item = app.loot[0]
+  tapItem(app, item)
+  app.time += 0.5
+  tapItem(app, item)
+  startDrag(app, item, 2, 700, 200)
+  endDrag(app, screen, 700, 200, true)
+  tapItem(app, item)
+  startDrag(app, item, 3, 700, 200)
+  dragItem(app.drag!, 760, 210)
+  endDrag(app, screen, 700, 200, false)
+  tapItem(app, item)
+  assert.equal(app.run.pocket.length, 0)
+  tapItem(app, item)
+  assert.deepEqual(app.run.pocket, [item])
+  app.closeBag()
+  app.toggleBag()
+  tapItem(app, item)
+  tapItem(app, item)
+  assert.equal(app.run.pocket.length, 0)
+  assert.equal(app.run.ground.filter(g => g.item.id === item.id).length, 1)
+})
+
 test('拖动已揭晓物品时搜索完成，仍保留选择和拖动状态', t => {
   const app = searchCushion(t)
-  const item = app.bagSelection
-  const drag = { id: 1, startX: 385, startY: 162, x: 723, y: 179, grabX: 0.5, grabY: 0.5, moved: true }
-  app.drag = drag
+  const item = app.bagSelection!
+  startDrag(app, item, 1, 385, 162)
+  const drag = app.drag!
+  dragItem(drag, 723, 179)
   for (let i = 0; i < 24; i++) app.step()
   assert.ok(app.run.containers.L1.opened)
   assert.equal(app.panel, 'bag')
