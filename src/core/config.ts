@@ -23,5 +23,3 @@ export const slots = (list: Item[]) => list.reduce((n, item) => n + items[item.k
 export const price = (list: Item[]) => list.reduce((n, item) => n + items[item.kind].price, 0)
 export const has = (counts: Counts, kind: ItemId) => counts[kind] ?? 0
 export const count = (list: Item[], kind: ItemId) => list.filter(i => i.kind === kind).length
-export const canCarry = (kind: ItemId) =>
-  rules.startingCarryTypes.includes(items[kind].type) || rules.startingCarryIds.includes(kind)

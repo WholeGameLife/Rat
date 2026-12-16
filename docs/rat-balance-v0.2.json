@@ -20,8 +20,6 @@
     "maxCatchUpSteps": 3,
     "checkpointSec": 10,
     "interactRange": 1.5,
-    "searchFastTimeFactor": 0.6,
-    "searchFastExtraNoise": 6,
     "jobs": {
       "breach": { "goal": 3, "coins": 18 },
       "rooms": { "goal": 3, "coins": 12 }
@@ -31,18 +29,11 @@
       "carton": { "seconds": 1.2, "noise": 9 },
       "wood": { "seconds": 2.4, "noise": 13 }
     },
-    "eatSec": 1,
     "startingCarryLimit": 1,
-    "startingCarryTypes": [
-      "food"
-    ],
     "heavyFromSlots": 5,
     "heavySpeedFactor": 0.9,
     "extractRequiresHidden": true,
     "allowEmptyExtract": true,
-    "startingCarryIds": [
-      "marble"
-    ],
     "searchNoiseAt": "start",
     "groundDrop": true,
     "moveAxes": 4,
@@ -61,7 +52,6 @@
     "tutorialCueAt": "L1",
     "seedFallback": 37,
     "groundPickupSec": 0,
-    "allowUseFromOpenContainer": false,
     "questAutoAdvance": false,
     "rarityPriceFloors": [
       0,
@@ -87,7 +77,7 @@
       "down",
       "left"
     ],
-    "startingCarryRule": "允许带入的种类和物品编号取并集，上限按件数计算。",
+    "startingCarryRule": "出洞时可从仓库带一件收藏品，按实际尺寸占格并计入总重量。",
     "distanceMetric": "euclidean",
     "moveTieOnFirstInput": "horizontal",
     "searchResultOrder": "drawIndex",
@@ -249,7 +239,6 @@
     "hearingMetric": "walkableGrid4",
     "noiseTieBreak": [
       "timer",
-      "marble",
       "gnaw",
       "search",
       "hunger",
@@ -298,12 +287,6 @@
       "delaySec": 3,
       "noise": 20,
       "usesPerSite": 1
-    },
-    "marble": {
-      "armSec": 0.4,
-      "delaySec": 2,
-      "noise": 14,
-      "consumes": "marble"
     }
   },
   "map": {
@@ -459,7 +442,6 @@
           4,
           6
         ],
-        "maxSlots": null,
         "holdSec": 2
       },
       {
@@ -469,7 +451,6 @@
           84,
           59
         ],
-        "maxSlots": 4,
         "holdSec": 3
       }
     ],
@@ -734,127 +715,109 @@
       "name": "饼干屑",
       "type": "food",
       "slots": 1,
-      "price": 4,
-      "satiety": 12
+      "price": 4
     },
     "oat": {
       "name": "燕麦粒",
       "type": "food",
       "slots": 1,
-      "price": 6,
-      "satiety": 16
+      "price": 6
     },
     "peanut": {
       "name": "花生仁",
       "type": "food",
       "slots": 1,
-      "price": 9,
-      "satiety": 20
+      "price": 9
     },
     "toast": {
       "name": "面包边",
       "type": "food",
       "slots": 2,
-      "price": 14,
-      "satiety": 38
+      "price": 14
     },
     "cheese": {
       "name": "奶酪块",
       "type": "food",
       "slots": 1,
-      "price": 26,
-      "satiety": 32
+      "price": 26
     },
     "berry": {
       "name": "莓果干",
       "type": "food",
       "slots": 1,
-      "price": 18,
-      "satiety": 26
+      "price": 18
     },
     "marble": {
       "name": "玻璃珠",
       "type": "toy",
       "slots": 1,
-      "price": 10,
-      "satiety": 0
+      "price": 10
     },
     "block": {
       "name": "彩色积木",
       "type": "toy",
       "slots": 2,
-      "price": 14,
-      "satiety": 0
+      "price": 14
     },
     "wheel": {
       "name": "玩具轮",
       "type": "toy",
       "slots": 1,
-      "price": 15,
-      "satiety": 0
+      "price": 15
     },
     "duck": {
       "name": "小黄鸭",
       "type": "toy",
       "slots": 2,
-      "price": 25,
-      "satiety": 0
+      "price": 25
     },
     "top": {
       "name": "彩漆陀螺",
       "type": "toy",
       "slots": 2,
-      "price": 34,
-      "satiety": 0
+      "price": 34
     },
     "train": {
       "name": "发条车头",
       "type": "toy",
       "slots": 2,
-      "price": 46,
-      "satiety": 0
+      "price": 46
     },
     "lint": {
       "name": "棉絮",
       "type": "misc",
       "slots": 1,
-      "price": 5,
-      "satiety": 0
+      "price": 5
     },
     "cap": {
       "name": "瓶盖",
       "type": "misc",
       "slots": 1,
-      "price": 6,
-      "satiety": 0
+      "price": 6
     },
     "thread": {
       "name": "木线轴",
       "type": "misc",
       "slots": 2,
-      "price": 12,
-      "satiety": 0
+      "price": 12
     },
     "ribbon": {
       "name": "缎带",
       "type": "misc",
       "slots": 1,
-      "price": 11,
-      "satiety": 0
+      "price": 11
     },
     "bell": {
       "name": "铜铃壳",
       "type": "misc",
       "slots": 2,
-      "price": 24,
-      "satiety": 0
+      "price": 24
     },
     "stamp": {
       "name": "星星邮票",
       "type": "misc",
       "slots": 1,
-      "price": 32,
-      "satiety": 0
+      "price": 32
     }
   },
   "pools": {
@@ -1301,25 +1264,17 @@
     "searchCheckpoint": {
       "sourceId": "K3",
       "ownerDistance": 14,
-      "normal": {
-        "frames": 75,
-        "noise": 10,
-        "ownerStateOnSound": "patrol"
-      },
-      "fast": {
-        "frames": 45,
-        "noise": 16,
-        "ownerStateOnSound": "investigate"
-      }
+      "frames": 75,
+      "noise": 10,
+      "ownerStateOnSound": "patrol"
     },
     "checkpoint": [
       {
-        "action": "eat",
-        "item": "cheese",
-        "slots": 4,
-        "value": 58,
+        "action": "keepAll",
+        "slots": 5,
+        "value": 84,
         "exit": "B",
-        "seconds": 4
+        "seconds": 3
       },
       {
         "action": "drop",

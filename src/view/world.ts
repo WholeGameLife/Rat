@@ -3,7 +3,7 @@ import { distance, ray, shelter } from '../core/grid'
 import type { Run, Sound } from '../core/model'
 import { alertness } from '../core/owner'
 import { canSee } from '../core/perception'
-import { nearPassage, overload } from '../core/sim'
+import { nearPassage } from '../core/sim'
 import { drawFog } from './fog'
 import { drawCabinet, drawTable, drawUpholstery } from './furnishings'
 import { drawCover, drawPassages } from './scenery'
@@ -201,7 +201,7 @@ function mouseSprite(c: Ctx, run: Run, t: number) {
   const digging = action?.type === 'search'
   const biting = action?.type === 'gnaw'
   const idle = run.gait === 'idle' ? 2.6 : run.gait === 'sprint' ? 25 : 15
-  const cycle = t * (biting ? 29 : digging ? (action.fast ? 26 : 15) : idle)
+  const cycle = t * (biting ? 29 : digging ? 15 : idle)
   const bounce = Math.sin(cycle)
   const burrow = action?.type === 'burrow'
   const busy = action && action.type !== 'extract'
@@ -327,14 +327,12 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
   drawScent(c, run, tile)
   for (const exit of map.exits) {
     if (!canSee(run, exit.at)) continue
-    const blocked = overload(run, exit) > 0
     local(c, exit.at[0] * tile, exit.at[1] * tile)
-    if (!blocked) glow(c, 0, -4, 72 + 5 * Math.sin(t * 3), 'rgba(255,241,77,0.85)')
-    box(c, -27, -32, 54, 48, 22, blocked ? '#967e76' : '#e6933f', ink, 3)
+    glow(c, 0, -4, 72 + 5 * Math.sin(t * 3), 'rgba(255,241,77,0.85)')
+    box(c, -27, -32, 54, 48, 22, '#e6933f', ink, 3)
     box(c, -20, -25, 40, 39, 18, gradient(c, -24, 14, ink, '#150d1c'), ink, 2)
-    box(c, -31, 10, 62, 8, 4, blocked ? '#7b6662' : gold, ink, 2)
-    const limit = exit.maxSlots == null ? '不限重' : `限重 ${exit.maxSlots}`
-    text(c, `${exit.id}  ${limit}`, 0, -50, 18, blocked ? '#cdb7ac' : gold, 'center', ink, 5)
+    box(c, -31, 10, 62, 8, 4, gold, ink, 2)
+    text(c, `${exit.id}  回家 ${exit.holdSec} 秒`, 0, -50, 18, gold, 'center', ink, 5)
     c.restore()
   }
   for (const timer of map.timers)

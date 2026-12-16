@@ -1,5 +1,4 @@
 import {
-  canCarry,
   config,
   count,
   frames,
@@ -95,7 +94,7 @@ export function modifiers(profile: Profile) {
 
 export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
   if (profile.run) throw new Error('已有一局进行中')
-  if (carry && (!canCarry(carry) || !has(profile.stash, carry))) throw new Error('带入物不可用')
+  if (carry && (!items[carry] || !has(profile.stash, carry))) throw new Error('带入物不可用')
   const id = ++profile.serial
   const set = modifiers(profile)
   const start = owner.startPatrolIndex
@@ -161,13 +160,14 @@ export function restoreRun(run: Run) {
   run.sensors ??= { scent: 0, sound: 0 }
   run.owner.moving ??= false
   run.scentTrail ??= []
+  // Only room timers can still ring after loading an older run.
+  run.pending = (run.pending ?? []).filter(sound => sound.type === 'timer')
   if (run.version !== config.designVersion && (run.version === '0.2' || run.version === '0.3')) {
     const draws = drawLoot(run.seed, run.id)
     for (const site of map.sites) run.containers[site.id] ??= draws.containers[site.id]
     if (run.version === '0.2') run.random = draws.random
     run.breaches ??= []
     run.ground ??= []
-    run.pending ??= []
     run.route ??= ['A']
     migrateHouse(run)
     run.version = config.designVersion

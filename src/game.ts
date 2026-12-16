@@ -238,7 +238,6 @@ host.listen({
     if (code === 'KeyQ') app.tunnel('burrow')
     if (code === 'KeyR') app.tunnel('gnaw')
     if (code === 'KeyE' || code === 'Space') app.interact()
-    if (code === 'KeyF' && app.target?.type === 'search') app.interact(true)
   },
   hide() {
     if (hidden) return

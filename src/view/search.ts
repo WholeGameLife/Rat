@@ -1,9 +1,9 @@
 import type { BagDrag, Session } from '../app'
-import { has, items, map, price, quests, rarity, rules, slots, type Item, type ItemId } from '../core/config'
+import { has, items, map, quests, rarity, rules, slots, type Item } from '../core/config'
 import { lootGrid, type LootGrid } from '../core/lootGrid'
-import { bagOf, cellCount, dimensions, insideBag, overlaps, usedCells, type Placement } from '../core/pocket'
+import { bagOf, dimensions, insideBag, overlaps, type BagId, type Placement } from '../core/pocket'
 import type { Screen } from '../platform/host'
-import { box, coin, dark, gold, gradient, ink, itemIcon, local, oval, pack, paper, paw, spark, stroke, tau, text, type Ctx } from './paint'
+import { box, dark, fabrics, gold, gradient, ink, itemIcon, local, oval, pack, paper, spark, stroke, tau, text, type Ctx } from './paint'
 import type { UI } from './widgets'
 
 const tiers = [
@@ -14,23 +14,34 @@ const tiers = [
 ]
 
 const mint = '#9af0cd'
-const panelWidth = 666
-const panelHeight = 454
+const inset = 12
+const headerHeight = 48
+const boardOffset = inset + headerHeight + 10
+const cellSize = 64
+const lootCols = 6
+const lootRows = 4
+const lootWidth = lootCols * cellSize
+const lootHeight = lootRows * cellSize
+const detailHeight = 72
 
 function layout(app: Session, screen: Screen) {
-  // Leave room for the HUD, joystick and WeChat menu, even on a short landscape screen.
-  const availableWidth = screen.width - 2 * screen.edge - 248 - 20
-  const availableHeight = screen.height - screen.menuBottom - 18
-  const zoom = Math.min(1, availableWidth / panelWidth, availableHeight / panelHeight)
-  const x = (screen.width - screen.edge - 20) / zoom - panelWidth
-  const y = Math.max((screen.height - panelHeight * zoom) / 2, screen.menuBottom + 2) / zoom
   const { mask } = bagOf(app.run.bag)
   const cols = mask[0].length
   const rows = mask.length
-  const size = Math.floor(282 / Math.max(cols, rows))
-  const left = x + 498 - size * cols / 2
-  const top = y + 210 - size * rows / 2
-  return { x, y, cols, rows, size, left, top, mask, zoom }
+  const panelWidth = lootWidth + cols * cellSize + 5 * inset
+  const panelHeight = boardOffset + Math.max(lootRows, rows) * cellSize + inset
+  // Reserve space for item actions so selecting an item never moves the drop targets.
+  const fullHeight = Math.max(panelHeight, boardOffset + lootHeight + 2 * inset + detailHeight)
+  // Leave room for the HUD, joystick and WeChat menu, even on a short landscape screen.
+  const availableWidth = screen.width - 2 * screen.edge - 248 - 20
+  const availableHeight = screen.height - screen.menuBottom - 18
+  const zoom = Math.min(1, availableWidth / panelWidth, availableHeight / fullHeight)
+  const x = (screen.width - screen.edge - 20) / zoom - panelWidth
+  const centered = (screen.height - panelHeight * zoom) / 2
+  const y = Math.max(screen.menuBottom + 2, Math.min(centered, screen.height - fullHeight * zoom - 16)) / zoom
+  const left = x + lootWidth + 4 * inset
+  const top = y + boardOffset
+  return { x, y, cols, rows, size: cellSize, left, top, zoom }
 }
 
 type Grid = ReturnType<typeof layout>
@@ -78,143 +89,187 @@ export function endDrag(app: Session, screen: Screen, x: number, y: number, canc
 const grades = ['普通', '优良', '稀有', '珍藏']
 const accents = [paper, mint, '#e1bbff', gold]
 
-function palette(kind: ItemId) {
-  return tiers[rarity(kind)]
-}
-
-type Tile = { x: number; y: number; w: number; h: number; size: number }
-
-function seams(c: Ctx, tile: Tile, color: string) {
-  const { x, y, w, h, size } = tile
-  for (let i = 1; i < w; i++) {
-    const xx = x + i * size
-    stroke(c, color, 1.5, [xx, y + 5], [xx, y + h * size - 5])
-  }
-  for (let i = 1; i < h; i++) {
-    const yy = y + i * size
-    stroke(c, color, 1.5, [x + 5, yy], [x + w * size - 5, yy])
-  }
-}
-
-function covered(c: Ctx, tile: Tile, progress: number, time: number) {
-  const { x, y, size, w, h } = tile
+function tileRect(x: number, y: number, w: number, h: number, size: number) {
   const width = w * size
   const height = h * size
-  const cx = x + width / 2
-  const cy = y + height / 2
-  const active = progress >= 0
-  const border = active ? gold : '#a5a1aa'
-  box(c, x + 2, y + 2, width - 4, height - 4, 8, gradient(c, y, y + height, '#767680', '#545361'), border, active ? 3 : 1.5)
-  box(c, x + 5, y + 5, width - 10, height - 10, 6, '', '#e6edf02b', 1.4)
-  seams(c, tile, '#2f314577')
-  const label = w + '×' + h
-  if (!active) {
-    box(c, cx - 18, cy - 11, 36, 22, 7, '#393a49bd')
-    text(c, label, cx, cy, 14, '#e5e5ed')
-    return
-  }
+  return { x, y, width, height, size, cx: x + width / 2, cy: y + height / 2 }
+}
 
-  // Each pass follows the current item, independently of the remaining loot.
-  const small = Math.min(width, height) < 64
-  const scale = Math.min(1.05, (Math.min(width, height) - 14) / 56)
-  const sweep = (1 - Math.cos(time * 0.8)) / 2
-  const sy = y + 10 + sweep * (height - 20)
-  box(c, x + 6, sy - 5, width - 12, 10, 4, '#fffadb1f')
-  stroke(c, '#fff4b770', 1.8, [x + 8, sy], [x + width - 8, sy])
-  const mx = cx + (width - 52 * scale) * 0.33 * Math.sin(time)
-  const my = cy - 4 + (height - 56 * scale) * 0.28 * Math.cos(time * 1.4)
-  local(c, mx, my, scale, 0.16 * Math.cos(time))
-  stroke(c, ink, 11, [8, 10], [20, 23])
-  stroke(c, '#ea8b40', 6, [8, 10], [20, 23])
-  oval(c, -2, -2, 17, 17, '#b5ede2e0', ink, 6)
-  oval(c, -2, -2, 17, 17, '', '#ffe58e', 3)
-  stroke(c, '#fff9df', 2.5, [-12, -6], [-11, -11, -7, -13])
-  paw(c, -1, -1, 0.7, '#593442')
+type Tile = ReturnType<typeof tileRect>
+
+function stitches(c: Ctx, x: number, y: number, width: number, height: number, r: number, color: string) {
+  c.save()
+  c.setLineDash?.([5, 5])
+  box(c, x, y, width, height, r, '', color, 1.6)
   c.restore()
-  if (width >= 96 || height >= 112) {
-    box(c, x + 8, y + 8, 39, 21, 6, '#332f3cdd')
-    text(c, label, x + 27, y + 19, 14, paper)
+}
+
+function scanning(c: Ctx, tile: Tile, time: number, progress: number) {
+  const { x, y, width, height, cx, cy } = tile
+  const highlight = gradient(c, y, y + height, '#ffb54157', '#ff933221')
+  box(c, x + 1, y + 1, width - 2, height - 2, 4, highlight, gold, 2)
+
+  // Keep the original search arc near the item's center and shorten it on narrow tiles.
+  const phase = time * 7
+  const shortSide = Math.min(width, height)
+  const travel = Math.min(1, shortSide / (2 * cellSize))
+  const mx = cx + 13 * travel * Math.sin(phase)
+  const my = cy + 10 * travel * Math.cos(phase * 1.6)
+  local(c, mx, my, Math.min(1.4, shortSide / 80), 0.2 * Math.cos(phase))
+  stroke(c, ink, 11, [11, 11], [22, 22])
+  stroke(c, '#df8041', 6, [11, 11], [22, 22])
+  stroke(c, '#ffce80', 2, [15, 13], [22, 20])
+  oval(c, 0, 0, 17, 17, '#ffca61', ink, 2.6)
+  oval(c, 0, 0, 13, 13, gradient(c, -13, 13, '#68bfc0', '#c9f5df'), '#82402a', 1.8)
+  c.clip()
+  const shine = 38 * progress - 19
+  stroke(c, '#ffffff91', 5, [shine + 7, -14], [shine - 7, 14])
+  stroke(c, '#fffef2', 2.6, [-9, -2], [-8, -8, -3, -9])
+  c.restore()
+}
+
+function gridLines(c: Ctx, tile: Tile, color: string) {
+  const { x, y, width, height, size } = tile
+  c.beginPath()
+  for (let dx = size; dx < width; dx += size) {
+    c.moveTo(x + dx, y)
+    c.lineTo(x + dx, y + height)
   }
-  const barH = small ? 4 : 6
-  box(c, x + 8, y + height - barH - 7, width - 16, barH, 3, '#2e2533')
-  box(c, x + 8, y + height - barH - 7, (width - 16) * progress, barH, 3, gold)
+  for (let dy = size; dy < height; dy += size) {
+    c.moveTo(x, y + dy)
+    c.lineTo(x + width, y + dy)
+  }
+  c.strokeStyle = color
+  c.lineWidth = 1
+  c.stroke()
+}
+
+function itemCard(c: Ctx, tile: Tile, item: Item, picked: boolean, rotated: boolean, pop = 0) {
+  const { x, y, width, height, cx, cy } = tile
+  const [top, base, rim] = tiers[rarity(item.kind)]
+  box(c, x + 1, y + 1, width - 2, height - 2, 4, gradient(c, y, y + height, top, base), picked ? gold : rim, picked ? 3 : 1.5)
+  gridLines(c, tile, '#87432838')
+
+  // Reserve caption space symmetrically so the artwork shares the search marker's center.
+  const showName = height >= 96 && width >= 54
+  const iconSize = Math.min(width - 12, height - (showName ? 48 : 12), 88)
+  local(c, cx, cy, iconSize / 43 * (1 + 0.12 * pop), rotated ? tau / 4 : 0)
+  itemIcon(c, item.kind, 0, 0)
+  c.restore()
+  if (showName) text(c, items[item.kind].name, cx, y + height - 15, 15, ink, 'center', '', 0, width - 12)
 }
 
 function revealed(ui: UI, app: Session, tile: Tile, item: Item) {
   const c = ui.c
-  const { x, y, w, h, size } = tile
-  const width = w * size
-  const height = h * size
-  const cx = x + width / 2
-  const cy = y + height / 2
+  const { x, y, width, height, cx, cy } = tile
   const grade = rarity(item.kind)
-  const [top, base, rim] = tiers[grade]
   const picked = app.picked === item.id
   const age = app.lastFind?.id === item.id ? app.time - app.lastFind.time : Infinity
   const u = Math.min(1, age / (0.32 + grade * 0.13))
   const pop = Math.sin(Math.PI * u)
-  const showName = height >= 62 && width >= 54
-  const showTag = height >= 105 && width >= 60
-  const caption = showName ? 18 : 0
-  const tag = showTag ? 20 : 0
-  const iconScale = Math.min(2.1, (Math.min(width, height - caption - tag) - 9) / 39)
-  const iconY = cy + (tag - caption) / 2
   const need = has(quests[app.run.quest]?.need ?? {}, item.kind)
   c.save()
   if (picked && app.drag?.moved) c.globalAlpha = 0.5
-  box(c, x + 2, y + 2, width - 4, height - 4, 8, gradient(c, y, y + height, top, base), picked ? gold : rim, picked ? 4 : 2)
-  box(c, x + 5, y + 5, width - 10, height - 10, 6, '', picked ? '#713322' : '#fffde5a1', 1.5)
-  seams(c, tile, '#87432845')
-  if (showTag) {
-    box(c, x + 7, y + 7, 39, 20, 6, '#452937da')
-    text(c, w + '×' + h, x + 26, y + 17, 14, paper)
-  }
+  itemCard(c, tile, item, picked, false, pop)
   if (need) {
     oval(c, x + width - 10, y + 10, 10, 10, '#9c3932', '#ffe7ae', 1.5)
     text(c, '需', x + width - 10, y + 10, 13, paper)
   }
-  itemIcon(c, item.kind, cx, iconY, iconScale * (1 + 0.18 * pop))
-  if (showName) text(c, items[item.kind].name, cx, y + height - 15, 15, ink, 'center', '', 0, width - 12)
   if (u < 1) {
     const count = 4 + grade * 3
     const radius = Math.min(width, height) * (0.15 + 0.48 * u)
-    c.globalAlpha = pop
-    box(c, x + 2, y + 2, width - 4, height - 4, 8, '#fff9e439', accents[grade], 3)
+    c.globalAlpha *= pop
+    box(c, x + 1, y + 1, width - 2, height - 2, 4, '#fff9e439', accents[grade], 2)
     for (let i = 0; i < count; i++) {
       const angle = i * tau / count + u * 0.45
-      spark(c, cx + radius * Math.cos(angle), iconY + radius * Math.sin(angle), (4 + grade * 1.6) * pop, '#fffde4')
+      spark(c, cx + radius * Math.cos(angle), cy + radius * Math.sin(angle), (4 + grade * 1.6) * pop, '#fffde4')
     }
   }
   c.restore()
   ui.zone(x, y, width, height, (id, px, py) => startDrag(app, item, id, px, py))
 }
 
-function lootBoard(ui: UI, app: Session, board: LootGrid, visible: Item[], cx: number, cy: number) {
-  const { rows, cols, cells } = board
+function boardPanel(ui: UI, left: number, top: number, width: number, height: number, bag?: BagId) {
   const c = ui.c
-  const size = Math.floor(Math.min(276 / cols, 202 / rows))
-  const left = cx - size * cols / 2
-  const top = cy - size * rows / 2
-  box(c, left - 5, top - 5, cols * size + 10, rows * size + 10, 12, '#281923', '#945849', 2)
+  const x = left - inset
+  const y = top - boardOffset
+  const fullWidth = width + inset * 2
+  const fullHeight = boardOffset + height + inset
+  box(c, x, y + 6, fullWidth, fullHeight, 21, bag ? dark : '#854128', dark, 4)
+  if (bag) {
+    const [cloth, trim] = fabrics[bag]
+    box(c, x, y, fullWidth, fullHeight, 21, gradient(c, y, y + 29, trim, cloth), ink, 3.5)
+    stitches(c, x + 6, y + 6, fullWidth - 12, fullHeight - 12, 15, trim)
+  } else {
+    const wood = gradient(c, y, top, '#ffe598', '#f2ab58', '#ce713a')
+    box(c, x, y, fullWidth, fullHeight, 21, wood, ink, 3.5)
+    stroke(c, '#fff1b4', 3, [x + 9, y + 16], [x + 13, y + 7, x + 25, y + 7], [x + fullWidth - 25, y + 7])
+    for (const side of [-1, 1]) {
+      const end = side < 0 ? left : left + width
+      local(c, end, y + 36)
+      c.scale(-side, 1)
+      stroke(c, '#b05d2b73', 2, [2, -7], [26, -6, 31, -17, 61, -10], [89, -4, 124, -6])
+      stroke(c, '#b05d2b73', 2, [14, 15], [48, 16, 63, 7, 108, 12])
+      oval(c, 40, 0, 12, 3.5, '', '#b05d2b73', 1.7, -0.06)
+      c.restore()
+    }
+  }
+  ui.zone(x, y, fullWidth, fullHeight, () => {})
+}
+
+function drawerLabel(c: Ctx, x: number, y: number, label: string) {
+  const half = Math.max(91, label.length * 10 + 33)
+  box(c, x - half, y - 22, half * 2, 46, 14, '#8f4629', ink, 3)
+  box(c, x - half + 2, y - 21, half * 2 - 4, 41, 12, '#773735', '#ffcf73', 2.5)
+  for (const side of [-1, 1]) {
+    const pin = x + side * (half - 15)
+    oval(c, pin, y, 4.5, 4.5, '#ffb843', ink, 1.5)
+    oval(c, pin - 1, y - 1, 1.8, 1.8, paper)
+  }
+  text(c, label, x, y, 21, paper, 'center', '', 0, 2 * half - 48)
+}
+
+function drawGrid(c: Ctx, left: number, top: number, cols: number, rows: number, size: number, bag?: BagId) {
+  const board = tileRect(left, top, cols, rows, size)
+  const [base, light] = bag ? fabrics[bag] : ['#743e34', '#915340']
+  const fill = gradient(c, top, top + board.height, base, light)
+  box(c, left, top, board.width, board.height, 9, fill, ink, 3)
+  if (bag) box(c, left, top, board.width, board.height, 9, '#291d3399')
+  gridLines(c, board, bag ? '#e2ffe02e' : '#ffe0b837')
+
+  if (!bag) return
+  const mask = bagOf(bag).mask
   for (let row = 0; row < rows; row++) {
+    const y = top + row * size
     for (let col = 0; col < cols; col++) {
-      box(c, left + col * size + 2, top + row * size + 2, size - 4, size - 4, 6, '#432b37', '#64404b', 1.2)
+      if (mask[row][col] === '1') continue
+      const x = left + col * size
+      box(c, x, y, size, size, 8, dark)
+      stitches(c, x + 5, y + 5, size - 10, size - 10, 6, '#ffffff33')
     }
   }
-  const action = app.run.action
+}
+
+function lootBoard(ui: UI, app: Session, board: LootGrid, visible: Item[], x: number, top: number) {
+  // Keep saved positions, including taller layouts from mixed piles of dropped items.
+  const cols = Math.max(lootCols, board.cols)
+  const rows = Math.max(lootRows, board.rows)
+  const size = Math.min(lootWidth / cols, lootHeight / rows)
+  const left = x + (lootWidth - size * cols) / 2
+  drawGrid(ui.c, left, top, cols, rows, size)
+  ui.zone(left, top, cols * size, rows * size, () => app.selectItem())
+  const tileAt = (id: string): Tile => {
+    const cell = board.cells[id]
+    return tileRect(left + cell.x * size, top + cell.y * size, cell.w, cell.h, size)
+  }
+  for (const item of visible) revealed(ui, app, tileAt(item.id), item)
+
   const scan = app.site ? app.run.containers[app.site].search : undefined
-  const current = scan?.order[scan.done]
-  const start = action?.revealAt?.[(scan?.done ?? 0) - 1] ?? 0
-  const end = action?.revealAt?.[scan?.done ?? 0]
-  for (const [id, cell] of Object.entries(cells)) {
-    const tile = { ...cell, x: left + cell.x * size, y: top + cell.y * size, size }
-    const item = visible.find(i => i.id === id)
-    if (item) revealed(ui, app, tile, item)
-    else if (scan) {
-      const progress = action && id === current && end ? (action.elapsed - start) / (end - start) : -1
-      covered(c, tile, progress, app.time * (action?.fast ? 7 : 4.8))
-    }
-  }
+  const action = app.run.action
+  if (!scan || !action?.revealAt) return
+  const start = action.revealAt[scan.done - 1] ?? 0
+  const end = action.revealAt[scan.done]
+  scanning(ui.c, tileAt(scan.order[scan.done]), app.time, (action.elapsed - start) / (end - start))
 }
 
 function finds(ui: UI, app: Session, grid: Grid) {
@@ -222,113 +277,59 @@ function finds(ui: UI, app: Session, grid: Grid) {
   const { run, loot } = app
   const site = map.sites.find(s => s.id === app.site)
   const container = site && run.containers[site.id]
-  const scan = container?.search
-  const x = grid.x + 159
-  const y = grid.y
-  box(c, x - 159, y + 7, 318, panelHeight, 22, '#21101dbd')
-  box(c, x - 159, y, 318, panelHeight, 22, gradient(c, y, y + panelHeight, '#653737', '#382032'), '#e7a662', 3)
-  c.setLineDash?.([5, 5])
-  box(c, x - 152, y + 7, 304, panelHeight - 14, 16, '', '#b67250', 1.4)
-  c.setLineDash?.([])
-  text(c, site?.name ?? '脚边的物品', x - 135, y + 32, 22, paper, 'left', '', 0, 155)
-  if (scan) {
-    const mode = run.action?.fast ? '快翻' : '轻翻'
-    text(c, mode + '  ' + scan.done + ' / ' + scan.order.length, x + 135, y + 32, 17, gold, 'right')
-  } else {
-    text(c, site ? '搜索完成' : '共 ' + loot.length + ' 件', x + 135, y + 32, 17, mint, 'right')
-  }
+  const x = grid.x + inset
+  const y = grid.y + inset + headerHeight / 2
+  boardPanel(ui, x, grid.top, lootWidth, lootHeight)
   const pages = Math.ceil(loot.length / 3)
   const page = Math.min(app.lootPage, Math.max(0, pages - 1))
   const visible = loot.slice(page * 3, page * 3 + 3)
-  if (scan || visible.length) {
-    const board = container?.grid ?? lootGrid(visible)
-    lootBoard(ui, app, board, visible, x, y + 162)
-  } else {
-    paw(c, x, y + 137, 2.1, '#ad6c50')
-    text(c, site ? '这里已经搜空了' : '脚边没有物品', x, y + 192, 18, '#ebbe93')
-  }
+  let label = site?.name ?? '脚边的物品'
+  if (container?.search) label = '正在翻找…'
+  else if (!loot.length) label = site ? `${site.name} · 已搜空` : '脚边没有物品'
+  drawerLabel(c, x + lootWidth / 2 - (pages > 1 ? headerHeight : 0), y, label)
+  lootBoard(ui, app, container?.grid ?? lootGrid(visible), visible, x, grid.top)
   if (pages > 1) {
-    const changePage = (next: number) => {
-      app.lootPage = next
-      if (app.picked && !run.layout[app.picked]) app.selectItem()
+    for (const dir of [-1, 1]) {
+      const cx = x + lootWidth - headerHeight + dir * headerHeight / 2
+      const next = page + dir
+      const enabled = next >= 0 && next < pages
+      oval(c, cx, y, 18, 18, enabled ? paper : '#d58850', ink, 2.5)
+      stroke(c, enabled ? ink : '#935032', 3, [cx - 4 * dir, y - 8], [cx + 4 * dir, y], [cx - 4 * dir, y + 8])
+      if (enabled) ui.zone(cx - 24, y - 24, 48, 48, () => {
+        app.lootPage = next
+        if (app.picked && !run.layout[app.picked]) app.selectItem()
+      })
     }
-    ui.button(x - 130, y + 277, 80, 32, '上一页', () => changePage(page - 1), page ? 'plain' : 'off', 15)
-    text(c, (page + 1) + ' / ' + pages, x, y + 295, 16, paper)
-    ui.button(x + 50, y + 277, 80, 32, '下一页', () => changePage(page + 1), page + 1 < pages ? 'plain' : 'off', 15)
-  } else if (scan) {
-    text(c, '正在翻第 ' + (scan.done + 1) + ' 件', x - 128, y + 295, 17, paper, 'left')
-    ui.button(x + 44, y + 276, 88, 33, '停手', () => app.closeBag(), 'plain', 16)
-  } else if (loot.length) {
-    text(c, loot.length + ' 件物品  ·  估价 ' + price(loot) + ' 米币', x, y + 295, 17, paper)
   }
-  stroke(c, '#a3654b', 1.5, [x - 135, y + 320], [x + 135, y + 320])
-  details(ui, app, x, y + 320, loot)
 }
 
-function details(ui: UI, app: Session, x: number, y: number, loot: Item[]) {
+function details(ui: UI, app: Session, grid: Grid, item: Item) {
   const c = ui.c
-  const item = app.bagSelection
-  if (!item) {
-    const last = loot.find(i => i.id === app.lastFind?.id)
-    if (last) {
-      const grade = rarity(last.kind)
-      text(c, grades[grade] + ' · ' + items[last.kind].name, x, y + 36, 20, accents[grade])
-    } else {
-      const message = app.run.action ? '灰格显示物品大小' : loot.length ? '选取物品' : '整理口袋'
-      text(c, message, x, y + 36, 19, gold)
-    }
-    const hint = loot.length ? '拖入口袋，或点选后放入空格' : app.run.action ? '翻出来就能拖入口袋' : '按住物品拖动，点选可查看详情'
-    text(c, hint, x, y + 79, 16, paper)
-    return
-  }
-  const def = items[item.kind]
+  const x = grid.x
+  const y = grid.top + lootHeight + inset * 2
+  const right = x + lootWidth + inset
+  box(c, x, y, lootWidth + inset * 2, detailHeight, 18, '#512a34', dark, 3)
+  stitches(c, x + 6, y + 6, lootWidth + inset * 2 - 12, detailHeight - 12, 13, '#dd9765')
+  ui.zone(x, y, lootWidth + inset * 2, detailHeight, () => app.selectItem())
   const packed = app.run.layout[item.id]
   const { w, h } = dimensions(item.kind, app.rotated)
-  const canTurn = w !== h
-  const canUse = packed && !app.run.action && (def.satiety || item.kind === 'marble')
   const grade = rarity(item.kind)
-  text(c, grades[grade] + ' · ' + def.name, x - 132, y + 22, 18, accents[grade], 'left')
-  coin(c, x + 77, y + 22, 10)
-  text(c, String(def.price), x + 95, y + 22, 17, gold, 'left')
-  text(c, w + '×' + h + ' 格   ·   负重 ' + def.slots, x - 132, y + 48, 16, paper, 'left')
-  text(c, packed ? '点空格移动' : '点空格放置', x + 132, y + 48, 15, '#f0c9a2', 'right')
-  const count = 1 + Number(canTurn) + Number(!!canUse)
-  const width = (268 - (count - 1) * 9) / count
-  let left = x - 134
-  if (canTurn) {
-    ui.button(left, y + 68, width, 42, __WEB__ ? '旋转 R' : '旋转', () => app.rotateItem(), 'plain', 17)
-    left += width + 9
-  }
-  if (packed) {
-    ui.button(left, y + 68, width, 42, '放下', () => app.use('drop', item), 'plain', 18)
-    if (canUse) {
-      const label = def.satiety ? '吃 +' + def.satiety : '引响'
-      ui.button(left + width + 9, y + 68, width, 42, label, () => app.use(def.satiety ? 'eat' : 'marble', item), 'green', 17)
-    }
-  } else ui.button(left, y + 68, width, 42, '快捷装袋', () => app.take(item, app.site), 'gold', 18)
+  text(c, `${grades[grade]} · ${items[item.kind].name}`, x + 18, y + detailHeight / 2, 18, accents[grade], 'left')
+  if (w !== h) ui.button(right - 206, y + 13, 88, 42, __WEB__ ? '旋转 R' : '旋转', () => app.rotateItem(), 'plain', 17)
+  if (packed) ui.button(right - 108, y + 13, 108, 42, '放下', () => app.drop(item), 'plain', 18)
+  else ui.button(right - 108, y + 13, 108, 42, '快捷装袋', () => app.take(item, app.site), 'gold', 18)
 }
 
 function placedItem(ui: UI, app: Session, grid: Grid, item: Item) {
   const c = ui.c
   const pos = app.run.layout[item.id]
   const { w, h } = dimensions(item.kind, pos.rotated)
-  const x = grid.left + pos.x * grid.size
-  const y = grid.top + pos.y * grid.size
-  const width = w * grid.size
-  const height = h * grid.size
+  const tile = tileRect(grid.left + pos.x * grid.size, grid.top + pos.y * grid.size, w, h, grid.size)
+  const { x, y, width, height } = tile
   const selected = app.picked === item.id
-  const [top, base, rim] = palette(item.kind)
-  const showName = width >= 85 && height >= 80
   c.save()
   if (selected && app.drag?.moved) c.globalAlpha = 0.35
-  box(c, x + 2, y + 2, width - 4, height - 4, 9, gradient(c, y, y + height, top, base), selected ? gold : rim, selected ? 4 : 2)
-  box(c, x + 5, y + 5, width - 10, height - 10, 6, '', selected ? '#9f5224' : '#fff8dea8', 1.4)
-  seams(c, { x, y, w, h, size: grid.size }, '#87432848')
-  const scale = Math.min(1.95, (Math.min(width, height - (showName ? 22 : 0)) - 10) / 39)
-  local(c, x + width / 2, y + height / 2 - (showName ? 10 : 0), scale, pos.rotated ? tau / 4 : 0)
-  itemIcon(c, item.kind, 0, 0)
-  c.restore()
-  if (showName) text(c, items[item.kind].name, x + width / 2, y + height - 19, 16, ink)
+  itemCard(c, tile, item, selected, pos.rotated)
   if (selected) spark(c, x + width - 8, y + 8, 8)
   c.restore()
   ui.zone(x, y, width, height, (id, px, py) => {
@@ -356,7 +357,7 @@ function preview(c: Ctx, app: Session, grid: Grid, drag: BagDrag, item: Item) {
   const y = grid.top + at.y * grid.size
   const width = w * grid.size
   const height = h * grid.size
-  box(c, x + 2, y + 2, width - 4, height - 4, 9, `${color}99`, color, 3)
+  box(c, x + 1, y + 1, width - 2, height - 2, 4, `${color}99`, color, 2)
   itemIcon(c, item.kind, x + width / 2, y + height / 2, 1)
   box(c, x + width / 2 - 36, y - 31, 72, 27, 11, dark, color, 1.5)
   text(c, label, x + width / 2, y - 17, 16, color)
@@ -365,26 +366,18 @@ function preview(c: Ctx, app: Session, grid: Grid, drag: BagDrag, item: Item) {
 function pocket(ui: UI, app: Session, grid: Grid) {
   const c = ui.c
   const run = app.run
-  const { left, top, mask, rows, cols, size, y } = grid
-  const x = grid.x + 498
-  ui.sheet(x - 168, y, 336, panelHeight, '')
-  pack(c, x - 128, y + 36, 0.87)
-  text(c, bagOf(run.bag).name, x - 102, y + 36, 21, ink, 'left')
-  text(c, `${usedCells(run.pocket)} / ${cellCount(run.bag)} 格`, x + 76, y + 36, 18, '#8b462f')
-  ui.close(x + 149, y + 21, () => app.closeBag())
-  box(c, left - 7, top - 7, cols * size + 14, rows * size + 14, 14, '#462536', '#ae6339', 2)
-  mask.forEach((row, j) => {
-    for (let i = 0; i < cols; i++) {
-      const xx = left + i * size
-      const yy = top + j * size
-      if (row[i] !== '1') {
-        paw(c, xx + size / 2, yy + size / 2, 0.84, '#704052')
-        continue
-      }
-      box(c, xx + 2, yy + 2, size - 4, size - 4, 7, '#74464a', '#ab715e', 1.5)
-      box(c, xx + 5, yy + 5, size - 10, size - 10, 5, '#673d43')
-    }
-  })
+  const { left, top, rows, cols, size } = grid
+  const y = grid.y + inset + headerHeight / 2
+  const closeX = left + cols * size - headerHeight / 2
+  boardPanel(ui, left, top, cols * size, rows * size, run.bag)
+  pack(c, left + 26, y, 0.95)
+  text(c, bagOf(run.bag).name, left + 54, y, 21, paper, 'left', ink, 3)
+  if (slots(run.pocket) >= rules.heavyFromSlots) text(c, '超重', closeX - 32, y, 16, gold, 'right', ink, 3)
+  oval(c, closeX, y + 2, 19, 19, '#a83a30', ink, 3)
+  oval(c, closeX, y - 1, 17, 17, '#ed7250', '#ffce84', 2)
+  for (const sign of [-1, 1]) stroke(c, paper, 4, [closeX - 6, y - 1 + sign * 6], [closeX + 6, y - 1 - sign * 6])
+  ui.zone(closeX - 24, y - 24, 48, 48, () => app.closeBag())
+  drawGrid(c, left, top, cols, rows, size, run.bag)
   ui.zone(left, top, cols * size, rows * size, (_, px, py) => {
     const item = app.bagSelection
     if (!item) return
@@ -392,23 +385,17 @@ function pocket(ui: UI, app: Session, grid: Grid) {
     app.placeItem(item, { x: Math.floor(col), y: Math.floor(row), rotated: app.rotated })
   })
   for (const item of run.pocket) placedItem(ui, app, grid, item)
-  const mass = slots(run.pocket)
-  const heavy = mass >= rules.heavyFromSlots
-  text(c, `负重 ${mass}${heavy ? ' · 减速' : ''}`, x - 145, y + 383, 18, heavy ? '#b13727' : ink, 'left')
-  text(c, `估价 ${price(run.pocket)} 米币`, x + 145, y + 383, 17, ink, 'right')
-  const gapLimit = map.exits.find(e => e.id === 'B')!.maxSlots!
-  const message = mass > gapLimit ? '窄缝超重，请从 A 回家' : `厨房窄缝限重 ${gapLimit}  ·  墙洞不限重`
-  text(c, message, x, y + 416, 16, mass > gapLimit ? '#b13727' : '#8e4f36')
 }
 
 export function bag(ui: UI, app: Session, screen: Screen) {
   const grid = layout(app, screen)
   ui.clear()
   ui.scaled(grid.zoom, () => {
-    ui.zone(grid.x, grid.y, panelWidth, panelHeight, () => {})
     finds(ui, app, grid)
     pocket(ui, app, grid)
     const item = app.bagSelection
-    if (app.drag?.moved && item) preview(ui.c, app, grid, app.drag, item)
+    if (!item) return
+    if (app.drag?.moved) preview(ui.c, app, grid, app.drag, item)
+    else details(ui, app, grid, item)
   })
 }

@@ -1,6 +1,5 @@
 import type { Session } from '../app'
 import {
-  canCarry,
   config,
   count,
   has,
@@ -22,6 +21,7 @@ import { gearPanel, gearSlots } from './gear'
 import {
   box,
   coin,
+  fabrics,
   gold,
   gradient,
   ink,
@@ -65,7 +65,7 @@ export function coins(c: Ctx, amount: number, x: number, y: number) {
 
 const verbs = ['铺床', '摆早餐', '拼火车']
 const hints = ['客厅 · 沙发坐垫', '餐厅 · 餐桌与谷物袋，厨房 · 米桶', '儿童房 · 玩具箱与手工柜']
-const gapLimit = map.exits.find(exit => exit.id === 'B')!.maxSlots
+const weightHint = `总重量达到 ${rules.heavyFromSlots} 时，移速降低 ${Math.round((1 - rules.heavySpeedFactor) * 100)}%`
 
 function itemSize(kind: ItemId) {
   const { w, h } = dimensions(kind)
@@ -194,13 +194,6 @@ function crate(c: Ctx, x: number, y: number) {
   c.restore()
 }
 
-const fabrics = {
-  cloth: ['#338479', '#88d6ac', '#dbffcd'],
-  patch: ['#ae4d37', '#f49763', '#ffe8a8'],
-  saddle: ['#435e82', '#79afd0', '#d2f4ec'],
-  travel: ['#814465', '#d88896', '#ffe1b5'],
-}
-
 function previewBag(c: Ctx, bag: (typeof bags)[number], x: number) {
   const [cloth, trim, lining] = fabrics[bag.id]
   const size = 19
@@ -271,7 +264,7 @@ function shop(ui: UI, app: Session, close: () => void) {
     const label = owned ? '换上' : `${bag.price} 米币购买`
     ui.button(x - 76, 350, 152, 43, label, () => app.equipBag(bag.id), owned ? 'green' : short ? 'off' : 'gold')
   })
-  text(c, `物品按尺寸占格  ·  负重达到 ${rules.heavyFromSlots} 会减速  ·  厨房窄缝限重 ${gapLimit}`, 480, 449, 18, '#80402b')
+  text(c, `口袋越大，能装的格数越多。${weightHint}。`, 480, 449, 18, '#80402b')
 }
 
 function inventory(ui: UI, app: Session) {
@@ -325,12 +318,11 @@ function inventory(ui: UI, app: Session) {
     return
   }
   const owned = kind && has(p.stash, kind) > 0
-  const satiety = kind && items[kind].satiety
   text(
     c,
     kind
-      ? `${items[kind].name}  ·  ${itemSize(kind)}  ·  ${items[kind].price} 米币${satiety ? `  ·  饱食 +${satiety}` : ''}`
-      : `${bagOf(p.bag).name} ${cellCount(p.bag)} 格  ·  出洞可带一件食物或玻璃珠`,
+      ? `${items[kind].name}  ·  ${itemSize(kind)}  ·  ${items[kind].price} 米币`
+      : `${bagOf(p.bag).name} ${cellCount(p.bag)} 格  ·  出洞可带一件收藏品`,
     480,
     381,
     19,
@@ -345,7 +337,7 @@ function inventory(ui: UI, app: Session) {
     () => {
       app.carry = app.carry === kind ? undefined : kind
     },
-    owned && canCarry(kind) ? 'green' : 'off'
+    owned ? 'green' : 'off'
   )
   ui.button(374, 418, 212, 46, '卖掉一件', () => app.sell(kind), owned ? 'gold' : 'off')
   ui.button(621, 418, 212, 46, '出售委托外物品', () => app.sell(), 'plain')
@@ -360,7 +352,7 @@ function workshop(ui: UI, app: Session) {
   ui.button(672, 79, 114, 35, '口袋商店', () => {
     app.panel = 'shop'
   }, 'green', 17)
-  const effects = [`解锁 ${cellCount('patch')} 格，窄缝限重 ${gapLimit}`, '出发时的饱食度提高至 95', '冲刺后等待 1 秒就能恢复体力']
+  const effects = [`解锁 ${cellCount('patch')} 格拼布口袋`, '出发时的饱食度提高至 95', '冲刺后等待 1 秒就能恢复体力']
   upgrades.forEach((upgrade, i) => {
     const y = 138 + i * 104
     const bought = app.profile.upgrades.includes(upgrade.id)
@@ -409,18 +401,18 @@ export function homePanel(ui: UI, app: Session) {
     const list = [
       '左手轻推蹑行，按住冲刺加速。',
       '绿色脚印显示主人走过的路线，音纹指向他的脚步声。',
-      '灰格标出物品大小。越稀有，翻找越久，揭晓后就能拿。',
-      `物品按尺寸占格。负重达到 ${rules.heavyFromSlots} 会减速，换大口袋能多装。`,
+      '靠近家具点「搜索」，物品逐件揭晓，拖进空格就能装袋。',
+      `物品按尺寸占格。${weightHint}。`,
       '钻进沙发或枕垫躲藏。靠近门牙标记能咬出双向鼠道。',
       '咬得越多，主人看得越远、听得越清、跑得越快。',
       `咬通 ${rules.jobs.breach.goal} 处或在 ${rules.jobs.rooms.goal} 个房间搜完家具，回窝领米币。`,
-      `按住时钟看地图。长按回家，A 不限重，B 窄缝限重 ${gapLimit}。`,
+      '按住时钟看地图。躲开主人后，在任一出口长按回家。',
     ]
     list.forEach((s, i) => {
       paw(c, 185, 121 + 39 * i, 0.8, '#a34a29')
       text(c, s, 213, 121 + 39 * i, 19, ink, 'left', '', 0, 580)
     })
-    if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   F 快翻   Q 钻入   R 咬   B 口袋   M 地图', 480, 438, 16, '#964a29')
+    if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   Q 钻入   R 咬   B 口袋   M 地图', 480, 438, 16, '#964a29')
     else text(c, '在鼠窝点选心愿，查看材料的常见位置。', 480, 438, 17, '#91432b')
   }
   if (__DEBUG__ && app.panel === 'debug') {
@@ -436,7 +428,7 @@ export function homePanel(ui: UI, app: Session) {
       text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 54, 295, 15, ink, 'center', '', 0, 106)
     })
     text(c, '宝贝匣可逐件翻找，沙发坐垫可钻入藏身、咬通穿行。', 480, 349, 17, '#924c32')
-    text(c, `厨房窄缝限重 ${gapLimit}，负重 ${rules.heavyFromSlots} 起会减速。`, 480, 388, 17, '#924c32')
+    text(c, `${weightHint}，两个出口都能回家。`, 480, 388, 17, '#924c32')
   }
 }
 

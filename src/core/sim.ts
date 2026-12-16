@@ -2,7 +2,6 @@ import {
   config,
   frames,
   hz,
-  items,
   map,
   mouse,
   owner,
@@ -14,7 +13,6 @@ import {
   unit,
   type Exit,
   type Item,
-  type Site,
   type Vec,
 } from './config'
 import { axis, center, distance, mouseTerrain, move, passages, same, shelter, steps, within } from './grid'
@@ -30,12 +28,9 @@ export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromS
 export const walkSpeed = (run: Run) => mouse.speed.walk * weightFactor(run)
 export const travelTime = (run: Run, exit: Exit) =>
   Math.ceil(steps(run.pos, exit.at, run.explored, mouseTerrain(run)) / walkSpeed(run) + exit.holdSec)
-export const overload = (run: Run, exit: Exit) => exit.maxSlots == null ? 0 : Math.max(0, slots(run.pocket) - exit.maxSlots)
 
 export function blockedExit(run: Run, exit: Exit) {
   if (!within(run.pos, exit.at)) return '再靠近一点'
-  const over = overload(run, exit)
-  if (over) return `超重 ${over}，吃一口还是放下点东西？`
   if (!rules.exitAllowedOwnerStates.includes(run.owner.mode)) return '他还在找你'
   if (run.owner.sees || run.owner.exposure > rules.gateOnExposure) return '先躲开他的视线'
   return ''
@@ -81,12 +76,8 @@ export function foundLoot(container: Container) {
   return container.loot.slice(0, container.loot.length - (scan.order.length - scan.done))
 }
 
-export function searchNoise(site: Site, fast: boolean) {
-  return poolOf(site).noise + (fast ? rules.searchFastExtraNoise : 0)
-}
-
-function searchPlan(box: Container, fast: boolean) {
-  // Keep the original positions and rarity of items removed before a pause or mode switch.
+function searchPlan(box: Container) {
+  // Keep the original positions and rarity of items removed before a pause.
   box.grid ??= lootGrid(box.loot)
   const scan = box.search ??= { order: box.loot.map(item => item.id), done: 0 }
   // Older saves have only the order and done count. Missing items are already complete.
@@ -94,10 +85,9 @@ function searchPlan(box: Container, fast: boolean) {
     const item = box.loot.find(i => i.id === id)
     return item ? rarity(item.kind) : 0
   })
-  const speed = fast ? rules.searchFastTimeFactor : 1
   let duration = 0
   const revealAt = scan.tiers.map(tier => {
-    duration += frames(rules.searchSecondsByRarity[tier] * speed)
+    duration += frames(rules.searchSecondsByRarity[tier])
     return duration
   })
   return { duration, elapsed: revealAt[scan.done - 1] ?? 0, revealAt }
@@ -202,12 +192,11 @@ function begin(run: Run, cmd: Command, events: Events) {
         events.open = id
         return
       }
-      const { duration, elapsed, revealAt } = searchPlan(box, !!cmd.fast)
-      events.sounds.push({ type: 'search', id, pos: [...run.pos], radius: searchNoise(site, !!cmd.fast) })
+      const { duration, elapsed, revealAt } = searchPlan(box)
+      events.sounds.push({ type: 'search', id, pos: [...run.pos], radius: poolOf(site).noise })
       const action = start('search', duration)
       action.elapsed = elapsed
       action.revealAt = revealAt
-      action.fast = cmd.fast
       events.open = id
       const [x, y, r, b] = site.solid ?? [...site.at, ...site.at]
       const dx = Math.max(x, Math.min(r, run.pos[0])) - run.pos[0]
@@ -228,13 +217,6 @@ function begin(run: Run, cmd: Command, events: Events) {
       if (!timer || !within(run.pos, timer.at) || run.usedTimers.includes(id) || !run.timers.includes(id)) return
       start('timer', frames(config.distractions.timer.windSec))
       return
-    }
-    default: {
-      const item = run.pocket.find(i => i.id === id)
-      if (!item) return
-      if (cmd.type === 'eat' && items[item.kind].satiety) start('eat', frames(rules.eatSec))
-      else if (cmd.type === 'marble' && item.kind === 'marble')
-        start('marble', frames(config.distractions.marble.armSec))
     }
   }
 }
@@ -279,21 +261,10 @@ function complete(run: Run, action: Action, events: Events) {
     const job = rules.jobs.rooms
     if (before < job.goal && jobs(run).rooms >= job.goal) events.notice = `探屋任务完成！回窝领 ${job.coins} 米币`
   }
-  if (type === 'eat' || type === 'marble') {
-    const i = run.pocket.findIndex(item => item.id === id)
-    if (i < 0) return
-    const [item] = run.pocket.splice(i, 1)
-    delete run.layout[id]
-    if (type === 'eat') {
-      run.satiety = Math.min(mouse.satiety.max * unit, run.satiety + items[item.kind].satiety * unit)
-      run.hungryTicks = 0
-      events.notice = `饱食度 +${items[item.kind].satiety}`
-    }
-  }
-  if (type === 'timer' || type === 'marble') {
-    const sound = config.distractions[type]
-    const origin = type === 'timer' ? map.timers.find(t => t.id === id)!.at : run.pos
-    if (type === 'timer') run.usedTimers.push(id)
+  if (type === 'timer') {
+    const sound = config.distractions.timer
+    const origin = map.timers.find(t => t.id === id)!.at
+    run.usedTimers.push(id)
     run.pending.push({
       type,
       id,

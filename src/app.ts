@@ -1,10 +1,10 @@
-import { has, items, map, quests, rules, sensors, slots, type Item, type ItemId, type Start } from './core/config'
+import { has, items, map, quests, rules, sensors, type Item, type ItemId, type Start } from './core/config'
 import { mouseTerrain, within } from './core/grid'
 import type { Command, Events, PocketCommand, Profile, Run, Target } from './core/model'
 import { bagOf, dimensions, firstFit, fits, insideBag, overlaps, type BagId, type Placement } from './core/pocket'
 import { buy, deliver, depart, equipBag, equipSensor, fresh, missing, sell, settle, trial } from './core/profile'
 import { sensorNames, type SensorSlot } from './core/sensors'
-import { blockedExit, editPocket, foundLoot, nearby, nearPassage, overload, tick } from './core/sim'
+import { blockedExit, editPocket, foundLoot, nearby, nearPassage, tick } from './core/sim'
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
@@ -235,8 +235,7 @@ export class Session {
     this.panel = 'bag'
     this.site = site
     this.lootPage = 0
-    const food = this.run.pocket.find(i => items[i.kind].satiety)
-    this.selectItem(site ? undefined : food ?? this.run.pocket[0])
+    this.selectItem(site ? undefined : this.run.pocket[0])
     this.mapOpen = false
   }
 
@@ -284,7 +283,7 @@ export class Session {
     return true
   }
 
-  interact(fast = false) {
+  interact() {
     if (this.panel !== 'run' || this.run.action) return
     const target = this.target
     if (!target) return this.notify('靠近带标记的家具、时钟或洞口')
@@ -297,12 +296,9 @@ export class Session {
     if (type === 'extract') {
       const exit = map.exits.find(e => e.id === id)!
       const reason = blockedExit(this.run, exit)
-      if (reason) {
-        if (overload(this.run, exit)) this.toggleBag()
-        return this.notify(reason)
-      }
+      if (reason) return this.notify(reason)
     }
-    this.commands.push(type === 'search' ? { type, id, fast } : { type, id })
+    this.commands.push({ type, id })
   }
 
   tunnel(type: 'gnaw' | 'burrow') {
@@ -332,16 +328,12 @@ export class Session {
     const confirm = () => {
       if (this.commitPocket({ type: 'take', site, id: item.id, at, exchange })) this.selectItem()
     }
-    const before = slots(run.pocket)
-    const heavy = before < rules.heavyFromSlots && before + items[item.kind].slots - slots(outgoing) >= rules.heavyFromSlots
     if (exchange) {
       if (run.action?.type === 'search') return this.notify('先放在空格，搜完可以交换')
-      const label = outgoing.length === 1 ? items[outgoing[0].kind].name : `${outgoing.length} 件物品`
+      const label = outgoing.length === 1 ? items[outgoing[0].kind].name : '重叠的所有物品'
       const hint = this.questNeeds(outgoing) ? '含心愿材料。' : ''
-      const warning = heavy ? '换后无法过窄缝。' : ''
-      this.ask(`${hint}${warning}用${label}换入${items[item.kind].name}？`, '确认交换', confirm)
-    } else if (heavy) this.ask('装入后会减速，无法通过厨房窄缝。', '仍然装入', confirm)
-    else confirm()
+      this.ask(`${hint}用${label}换入${items[item.kind].name}？`, '确认交换', confirm)
+    } else confirm()
   }
 
   private questNeeds(removing: Item[]) {
@@ -353,16 +345,11 @@ export class Session {
     return removing.some(i => has(after, i.kind) > has(before, i.kind))
   }
 
-  use(type: 'eat' | 'marble' | 'drop', item: Item) {
+  drop(item: Item) {
     const confirm = () => {
-      if (type === 'drop') {
-        if (!this.commitPocket({ type, id: item.id })) return
-        this.selectItem()
-        this.notify(`${items[item.kind].name}已放在脚边`)
-      } else {
-        this.commands.push({ type, id: item.id })
-        this.closeBag()
-      }
+      if (!this.commitPocket({ type: 'drop', id: item.id })) return
+      this.selectItem()
+      this.notify(`${items[item.kind].name}已放在脚边`)
     }
     if (this.questNeeds([item])) this.ask('栗子的委托还需要这件材料，确定取出？', '确认取出', confirm)
     else confirm()

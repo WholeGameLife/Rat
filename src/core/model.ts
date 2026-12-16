@@ -6,7 +6,7 @@ import type { SensorSlot, SensorLoadout, ScentMark } from './sensors'
 export type Gait = 'idle' | 'sneak' | 'walk' | 'sprint'
 export type OwnerMode = 'patrol' | 'investigate' | 'chase' | 'trace'
 export type Sound = {
-  type: 'timer' | 'marble' | 'search' | 'gnaw' | 'hunger' | 'footsteps'
+  type: 'timer' | 'search' | 'gnaw' | 'hunger' | 'footsteps'
   id: string
   pos: Vec
   radius: number
@@ -34,17 +34,15 @@ export type PocketCommand =
 
 export type Command =
   | PocketCommand
-  | { type: 'extract' | 'timer' | 'eat' | 'marble' | 'gnaw' | 'burrow'; id: string }
-  | { type: 'search'; id: string; fast?: boolean }
+  | { type: Action['type']; id: string }
   | { type: 'cancel' }
   | { type: 'abandon' }
 
 export type Action = {
-  type: 'search' | 'extract' | 'eat' | 'timer' | 'marble' | 'gnaw' | 'burrow'
+  type: 'search' | 'extract' | 'timer' | 'gnaw' | 'burrow'
   id: string
   duration: number
   elapsed: number
-  fast?: boolean
   revealAt?: number[]
 }
 export type Input = { x?: number; y?: number; sprint?: boolean; command?: Command }

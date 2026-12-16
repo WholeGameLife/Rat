@@ -13,7 +13,7 @@ test('0.3 旧局迁移鼠道、待响事件和探索记录，重读不会重复�
   run.breaches = ['sofa']
   run.pos = [10, 11.5]
   run.ground = [{ pos: [10, 12], item: { id: 'floor', kind: 'marble' } }]
-  run.pending = [{ pos: [10, 13], type: 'marble', id: 'ring', radius: 9, due: 36 }]
+  run.pending = [{ pos: [10, 13], type: 'timer', id: 'T1', radius: 9, due: 36 }]
   run.owner.pos = [58, 10]
   run.owner.waypoint = 1
   run.owner.target = [43, 12]

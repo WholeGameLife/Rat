@@ -146,61 +146,55 @@ test('早餐委托保底只覆盖欠缺的抽位，带入物与仓库余量合�
   assert.equal(profile.coins, 25)
 })
 
-test('负重试玩仅开放 R1、R2、K3、T2，轻翻与快翻的首帧反应', () => {
-  for (const fast of [false, true]) {
+test('点心柜一键搜索，负重只改变移动速度，搜索时长和声距相同', () => {
+  const expected = cases.searchCheckpoint
+  for (const heavy of [false, true]) {
     const run = trial('searchCheckpoint').run!
     assert.deepEqual(Object.keys(run.containers), config.slice.sites)
     assert.deepEqual(run.timers, ['T2'])
-    assert.equal(steps(run.owner.pos, run.pos), cases.searchCheckpoint.ownerDistance)
-    const expected = fast ? cases.searchCheckpoint.fast : cases.searchCheckpoint.normal
-    const events = act(run, { type: 'search', id: 'K3', fast })
+    assert.equal(steps(run.owner.pos, run.pos), expected.ownerDistance)
+    if (heavy) {
+      run.ground.push({ item: { id: 'extra', kind: 'marble' }, pos: [...run.pos] })
+      act(run, { type: 'take', id: 'extra' })
+    }
+    assert.equal(walkSpeed(run), heavy ? 2.7 : 3)
+    const events = act(run, { type: 'search', id: expected.sourceId })
     assert.equal(run.action?.duration, expected.frames)
     assert.equal(events.sounds[0].radius, expected.noise)
     assert.equal(run.owner.mode, expected.ownerStateOnSound)
-    if (fast) {
-      tick(run, { x: 1 })
-      assert.equal(run.action, undefined)
-      assert.equal(run.owner.mode, 'investigate')
-      assert.equal(run.containers.K3.opened, false)
-    } else {
-      advance(run, {}, expected.frames - 1)
-      assert.equal(run.containers.K3.opened, true)
-    }
-    assert.deepEqual(
-      run.containers.K3.loot.map(i => i.kind),
-      ['cheese']
-    )
+    advance(run, {}, expected.frames - 2)
+    assert.equal(run.containers.K3.opened, false)
+    assert.equal(tick(run).open, 'K3')
+    assert.deepEqual(foundLoot(run.containers.K3).map(i => i.kind), ['cheese'])
   }
 })
 
-test('窄缝四种取舍与不同口袋，进食和撤离逐帧完成', () => {
-  for (const bag of ['cloth', 'patch', 'travel'] as const) {
+test('四种背包都能满载回家，负重影响步行估时，钻洞固定用时', () => {
+  for (const bag of ['cloth', 'patch', 'saddle', 'travel'] as const) {
     for (const expected of cases.checkpoint) {
       const profile = trial('checkpoint')
       const run = profile.run!
       run.bag = bag
       const [a, b] = map.exits
-      assert.match(blockedExit(run, b), /超重 1/)
+      assert.equal(blockedExit(run, b), '')
       assert.equal(walkSpeed(run), 2.7)
-      if (expected.action === 'keepAll') assert.equal(travelTime(run, a), expected.seconds)
-      else {
+      if (expected.action === 'drop') {
         const id = run.pocket.find(i => i.kind === expected.item)!.id
-        if (expected.action === 'eat') {
-          act(run, { type: 'eat', id }, 29)
-          assert.equal(slots(run.pocket), 5)
-          tick(run)
-        } else act(run, { type: 'drop', id })
+        act(run, { type: 'drop', id })
         assert.equal(walkSpeed(run), 3)
-        assert.equal(blockedExit(run, b), '')
       }
       assert.equal(slots(run.pocket), expected.slots)
       assert.equal(price(run.pocket), expected.value)
-      if (expected.exit === 'B') {
-        const result = act(run, { type: 'extract', id: 'B' }, 90)
+      if (expected.exit === 'A') {
+        assert.equal(travelTime(run, a), expected.seconds)
+      } else {
+        assert.equal(act(run, { type: 'extract', id: 'B' }, frames(expected.seconds) - 1).outcome, undefined)
+        const result = tick(run)
         assert.equal(result.outcome, 'extracted')
-        settle(profile, run.id, result.outcome, result.exit)
-        if (expected.action === 'eat') {
-          assert.equal(run.frame - frames(config.slice.checkpoint.elapsedSec), frames(expected.seconds))
+        assert.equal(result.exit, 'B')
+        assert.equal(settle(profile, run.id, result.outcome, result.exit).value, expected.value)
+        if (expected.action === 'keepAll') {
+          assert.equal(profile.stash.cheese, 1)
           assert.equal(deliver(profile, 'Q3'), true)
           assert.equal(profile.coins, 70)
           assert.equal(deliver(profile, 'Q3'), false)
@@ -217,7 +211,7 @@ test('换物、丢弃、捡回保持唯一编号，越界和重复操作无效',
   const take = { type: 'take', id, site: 'K3' } as const
   act(run, take)
   assert.equal(slots(run.pocket), 4)
-  act(run, { type: 'search', id: 'K3' }, cases.searchCheckpoint.normal.frames)
+  act(run, { type: 'search', id: 'K3' }, cases.searchCheckpoint.frames)
   const old = run.pocket[0].id
   act(run, { ...take, exchange: [old, old] })
   assert.equal(box.loot[0].id, id)
@@ -297,7 +291,7 @@ test('闹钟一次性使用，声源延迟与同帧声音优先级', () => {
   assert.equal(run.pending[0].due, 108)
   run.pos = [50, 10]
   advance(run, {}, 89)
-  run.pending.unshift({ id: 'marble', pos: [69, 10], radius: 14, type: 'marble', due: 108 })
+  run.pending.unshift({ id: 'sofa', pos: [69, 10], radius: 14, type: 'gnaw', due: 108 })
   assert.equal(tick(run).sounds.length, 2)
   assert.equal(run.owner.mode, 'investigate')
   assert.deepEqual(run.owner.target, timer.at)
@@ -413,22 +407,21 @@ test('重启保留本局迷雾，旧存档可补回通向出发点的路径', ()
   assert.equal(known(restored, map.exits[1].at), false)
 })
 
-test('玻璃珠只扣一次，读档恢复待响事件，结算重读不重复入仓', () => {
+test('玻璃珠作为普通收集品带回，旧档的引响事件失效，重读不重复入仓', () => {
   const port = new Memory()
   const store = new Store(port)
   const profile = fresh()
   profile.stash.marble = 1
   const run = depart(profile, 37, 'marble')
-  act(run, { type: 'marble', id: run.pocket[0].id }, 12)
+  Object.assign(run, { pending: [{ type: 'marble', id: 'legacy', pos: run.pos, radius: 14, due: 60 }] })
   act(run, { type: 'extract', id: 'A' }, 25)
   assert.equal(store.save(profile), true)
   const second = new Store(port)
   const copy = second.load().profile
   assert.equal(copy.run?.action, undefined)
   assert.equal(copy.stash.marble, 0)
-  assert.equal(copy.run?.pocket.length, 0)
-  advance(copy.run!, {}, 34)
-  assert.equal(tick(copy.run!).sounds[0].type, 'marble')
+  assert.deepEqual(copy.run?.pocket, run.pocket)
+  assert.deepEqual(copy.run?.pending, [])
   const loot = copy.run!.containers.L1.loot.shift()!
   copy.run!.pocket.push(loot)
   settle(copy, run.id, 'extracted', 'A')
@@ -437,7 +430,7 @@ test('玻璃珠只扣一次，读档恢复待响事件，结算重读不重复�
     const again = new Store(port).load().profile
     assert.equal(settle(again, run.id, 'extracted', 'A').value, 5)
     assert.equal(again.stash.lint, 1)
-    assert.equal(again.stash.marble, 0)
+    assert.equal(again.stash.marble, 1)
     assert.equal(again.collection.lint, 1)
   }
   assert.ok(Object.values(port.data).every(raw => Buffer.byteLength(raw) < config.save.maxTargetBytesPerKey))
@@ -596,40 +589,39 @@ test('怒气扩大视距和听距，加快巡逻、查看和追逐，达到上�
 })
 
 test('混合稀有度逐件计时，提前拿走车头后饼干屑和莓果干仍在原定帧揭晓', () => {
-  for (const [fast, trainFrames, crumbFrames, berryFrames] of [[false, 120, 24, 42], [true, 72, 15, 26]] as const) {
-    const run = depart(fresh(), 37)
-    run.pos = center(map.sites.find(s => s.id === 'Z1')!.at)
-    const box = run.containers.Z1
-    box.loot = [
-      { id: 'Z1:0', kind: 'train' },
-      { id: 'Z1:1', kind: 'crumb' },
-      { id: 'Z1:2', kind: 'berry' },
-    ]
-    const [train, crumb, berry] = box.loot
-    const take = { type: 'take', site: 'Z1', id: train.id } as const
-    act(run, take)
-    assert.deepEqual(run.pocket, [])
-    act(run, { type: 'search', id: 'Z1', fast }, trainFrames - 1)
-    assert.equal(run.action?.duration, trainFrames + crumbFrames + berryFrames)
-    assert.deepEqual(foundLoot(box), [])
-    act(run, take)
-    assert.deepEqual(run.pocket, [])
-    assert.deepEqual(foundLoot(box), [train])
-    act(run, take, crumbFrames - 1)
-    assert.deepEqual(run.pocket, [train])
-    assert.deepEqual(foundLoot(box), [])
-    tick(run)
-    assert.deepEqual(foundLoot(box), [crumb])
-    advance(run, {}, berryFrames - 1)
-    assert.deepEqual(foundLoot(box), [crumb])
-    assert.equal(box.opened, false)
-    assert.equal(tick(run).open, 'Z1')
-    assert.deepEqual(foundLoot(box), [crumb, berry])
-    assert.equal(box.opened, true)
-  }
+  const [trainFrames, crumbFrames, berryFrames] = [120, 24, 42]
+  const run = depart(fresh(), 37)
+  run.pos = center(map.sites.find(s => s.id === 'Z1')!.at)
+  const box = run.containers.Z1
+  box.loot = [
+    { id: 'Z1:0', kind: 'train' },
+    { id: 'Z1:1', kind: 'crumb' },
+    { id: 'Z1:2', kind: 'berry' },
+  ]
+  const [train, crumb, berry] = box.loot
+  const take = { type: 'take', site: 'Z1', id: train.id } as const
+  act(run, take)
+  assert.deepEqual(run.pocket, [])
+  act(run, { type: 'search', id: 'Z1' }, trainFrames - 1)
+  assert.equal(run.action?.duration, trainFrames + crumbFrames + berryFrames)
+  assert.deepEqual(foundLoot(box), [])
+  act(run, take)
+  assert.deepEqual(run.pocket, [])
+  assert.deepEqual(foundLoot(box), [train])
+  act(run, take, crumbFrames - 1)
+  assert.deepEqual(run.pocket, [train])
+  assert.deepEqual(foundLoot(box), [])
+  tick(run)
+  assert.deepEqual(foundLoot(box), [crumb])
+  advance(run, {}, berryFrames - 1)
+  assert.deepEqual(foundLoot(box), [crumb])
+  assert.equal(box.opened, false)
+  assert.equal(tick(run).open, 'Z1')
+  assert.deepEqual(foundLoot(box), [crumb, berry])
+  assert.equal(box.opened, true)
 })
 
-test('搜索只能先拿已揭晓物品，移动中止后续档换档位，不重复掉落、不重计房间', () => {
+test('搜索只能先拿已揭晓物品，移动中止后读档续搜，不重复掉落、不重计房间', () => {
   const profile = fresh()
   const run = depart(profile, 37)
   run.pos = center(map.sites.find(s => s.id === 'Z1')!.at)
@@ -654,15 +646,15 @@ test('搜索只能先拿已揭晓物品，移动中止后续档换档位，不�
   const port = new Memory()
   assert.ok(new Store(port).save(profile))
   const copy = new Store(port).load().profile.run!
-  act(copy, { ...search, fast: true })
-  assert.equal(copy.action?.duration, 78)
-  assert.equal(copy.action?.elapsed, 26 + 1)
-  advance(copy, {}, 24)
+  act(copy, search)
+  assert.equal(copy.action?.duration, 126)
+  assert.equal(copy.action?.elapsed, 42 + 1)
+  advance(copy, {}, 40)
   assert.deepEqual(foundLoot(copy.containers.Z1), [])
   tick(copy)
-  assert.equal(copy.action?.elapsed, 52)
+  assert.equal(copy.action?.elapsed, 84)
   assert.deepEqual(foundLoot(copy.containers.Z1), [second])
-  assert.equal(act(copy, { ...take, id: second.id }, 26).open, 'Z1')
+  assert.equal(act(copy, { ...take, id: second.id }, 42).open, 'Z1')
   assert.deepEqual(copy.containers.Z1.loot, [last])
   assert.deepEqual(copy.pocket, [first, second])
   assert.equal(jobs(copy).rooms, 1)

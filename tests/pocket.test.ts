@@ -4,7 +4,7 @@ import { Session } from '../src/app'
 import { frames, itemIds, map, slots } from '../src/core/config'
 import { bags, cellCount, dimensions, firstFit, fits, insideBag, usedCells } from '../src/core/pocket'
 import { buy, depart, equipBag, fresh, restoreProfile, settle } from '../src/core/profile'
-import { blockedExit, overload, tick } from '../src/core/sim'
+import { blockedExit, tick, walkSpeed } from '../src/core/sim'
 import { Store } from '../src/platform/store'
 
 function searchCushion(t: TestContext) {
@@ -197,7 +197,7 @@ test('开始搜索即展示容器，搜索中整理口袋和丢弃物品会继�
   assert.equal(run.action?.elapsed, 3)
 })
 
-test('棉布口袋能装满 16 个单格物品，负重超过旧容量可从 A 带回，B 仍限重 4', () => {
+test('棉布口袋只受格数限制，装满 16 格可从任一出口带回', () => {
   const p = fresh()
   const run = depart(p, 37)
   for (let i = 0; i < 17; i++) {
@@ -209,13 +209,18 @@ test('棉布口袋能装满 16 个单格物品，负重超过旧容量可从 A �
   assert.equal(run.ground.length, 1)
   assert.equal(firstFit(run, run.ground[0].item), undefined)
   for (const item of run.pocket) assert.ok(fits(run, item, run.layout[item.id]))
-  const [a, b] = map.exits
   assert.equal(slots(run.pocket), 16)
-  assert.equal(overload(run, b), 12)
-  assert.equal(blockedExit(run, a), '')
-  let events = tick(run, { command: { type: 'extract', id: 'A' } })
-  for (let i = 1; i < frames(a.holdSec); i++) events = tick(run)
-  assert.equal(events.outcome, 'extracted')
-  settle(p, run.id, events.outcome, events.exit)
-  assert.equal(p.stash.crumb, 16)
+  assert.equal(walkSpeed(run), 2.7)
+  for (const exit of map.exits) {
+    const profile = structuredClone(p)
+    const loaded = profile.run!
+    loaded.pos = [exit.at[0], exit.at[1]]
+    assert.equal(blockedExit(loaded, exit), '')
+    let events = tick(loaded, { command: { type: 'extract', id: exit.id } })
+    for (let i = 1; i < frames(exit.holdSec); i++) events = tick(loaded)
+    assert.equal(events.outcome, 'extracted')
+    assert.equal(events.exit, exit.id)
+    settle(profile, loaded.id, events.outcome, events.exit)
+    assert.equal(profile.stash.crumb, 16)
+  }
 })

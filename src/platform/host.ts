@@ -8,13 +8,14 @@ declare global {
 type Touch = { identifier: number; clientX: number; clientY: number }
 type TouchHandler = (event: { changedTouches: Touch[] }) => void
 type Rect = { left: number; top: number; right: number; bottom: number }
+type MenuRect = { bottom?: number }
 type WindowInfo = { windowWidth: number; windowHeight: number; pixelRatio: number; safeArea?: Rect }
 declare const wx: {
   createCanvas(): HTMLCanvasElement
   createOffscreenCanvas?(options: { type: '2d'; width: number; height: number }): HTMLCanvasElement
   getWindowInfo?(): WindowInfo
   getSystemInfoSync(): WindowInfo
-  getMenuButtonBoundingClientRect?(): Rect
+  getMenuButtonBoundingClientRect?(): MenuRect
   getStorageSync(key: string): string
   setStorageSync(key: string, value: string): void
   onTouchStart(cb: TouchHandler): void
@@ -45,6 +46,21 @@ export interface Controls {
   resize(): void
 }
 
+export function wechatInsets(info: WindowInfo, scale: number, menu?: MenuRect) {
+  const { windowWidth: w, windowHeight: h, safeArea: safe } = info
+  let inset = 16
+  if (safe) {
+    // Some landscape devices still report the safe area in portrait coordinates.
+    const margin = safe.bottom > h ? Math.max(safe.top, w - safe.bottom) : Math.max(safe.left, w - safe.right)
+    if (Number.isFinite(margin)) inset = margin
+  }
+  const edge = Math.min(w * 0.12, Math.max(0, inset)) / scale
+  // The simulator can return an empty menu rectangle during startup.
+  const bottom = menu?.bottom ?? 0
+  const menuBottom = Number.isFinite(bottom) && bottom > 0 && bottom < h ? (bottom + 6) / scale : 0
+  return { edge, menuBottom }
+}
+
 export function createHost() {
   const canvas = __WEB__ ? document.querySelector('canvas')! : wx.createCanvas()
   const storage: StoragePort = __WEB__
@@ -65,21 +81,16 @@ export function createHost() {
           pixelRatio: window.devicePixelRatio,
         }
       : (wx.getWindowInfo?.() ?? wx.getSystemInfoSync())
-    const { windowWidth: w, windowHeight: h, safeArea: safe } = info
+    const { windowWidth: w, windowHeight: h } = info
     const dpr = Math.min(2.5, info.pixelRatio || 1)
     canvas.width = Math.round(w * dpr)
     canvas.height = Math.round(h * dpr)
     const scale = Math.min(w / 960, h / 540)
     const width = w / scale
     const height = h / scale
-    const menu = __WEB__ ? undefined : wx.getMenuButtonBoundingClientRect?.()
-    let inset = __WEB__ ? 0 : 16
-    if (safe) {
-      const portrait = safe.bottom > h
-      inset = portrait ? Math.max(safe.top, w - safe.bottom) : Math.max(safe.left, w - safe.right)
-    }
-    const edge = Math.min(width * 0.12, Math.max(0, inset / scale))
-    const menuBottom = menu ? (menu.bottom + 6) / scale : 0
+    const { edge, menuBottom } = __WEB__
+      ? { edge: 0, menuBottom: 0 }
+      : wechatInsets(info, scale, wx.getMenuButtonBoundingClientRect?.())
     return { scale, width, height, edge, menuBottom, ratio: scale * dpr }
   }
 

@@ -1,12 +1,36 @@
 {
   "projectname": "rat-pocket",
-  "description": "鼠鼠满兜 v0.2",
-  "compileType": "minigame",
+  "description": "鼠鼠满兜 微信小游戏",
+  "compileType": "game",
   "miniprogramRoot": "dist/",
-  "appid": "touristappid",
+  "appid": "wx812247c4b23a4859",
   "setting": {
     "es6": false,
     "minified": false,
-    "urlCheck": true
-  }
+    "urlCheck": true,
+    "postcss": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "enhance": false,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "simulatorPluginLibVersion": {},
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "editorSetting": {}
 }

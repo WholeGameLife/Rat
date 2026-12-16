@@ -17,7 +17,7 @@ type Pocket = Pick<Run, 'bag' | 'pocket' | 'layout'>
 export const bagOf = (id: BagId) => bags.find(bag => bag.id === id)!
 export const cellCount = (id: BagId) => bagOf(id).mask.join('').match(/1/g)?.length ?? 0
 
-// Dimensions are in cells, independent of the item's weight for walking and narrow exits.
+// The grid controls placement. Total weight only changes movement speed.
 const sizes: Record<ItemId, [number, number]> = {
   crumb: [1, 1], oat: [1, 1], peanut: [2, 1], toast: [3, 1], cheese: [2, 1], berry: [1, 2],
   marble: [1, 1], block: [2, 2], wheel: [2, 2], duck: [3, 2], top: [2, 2], train: [2, 3],

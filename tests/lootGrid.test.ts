@@ -8,7 +8,7 @@ import { foundLoot, tick } from '../src/core/sim'
 import { Store } from '../src/platform/store'
 
 for (const legacy of [false, true]) {
-  const label = legacy ? '旧档缺少布局和稀有度时重建剩余格子' : '新档从占位到换档续搜保留原坐标'
+  const label = legacy ? '旧档缺少布局和稀有度时重建剩余格子' : '新档续搜保留原坐标'
   test(`提前取走车头后，${label}`, () => {
     const profile = trial('treasure')
     const run = profile.run!
@@ -31,14 +31,14 @@ for (const legacy of [false, true]) {
     assert.ok(store.save(profile))
     const copy = store.load().profile.run!
     const resumed = copy.containers.Z3
-    tick(copy, { command: { ...search, fast: true } })
+    tick(copy, { command: search })
     assert.deepEqual(copy.pocket, [train])
     assert.deepEqual(foundLoot(resumed), [])
     const expected = legacy ? lootGrid([crumb, berry]) : original
     for (const { id } of [crumb, berry]) assert.deepEqual(resumed.grid?.cells[id], expected.cells[id])
-    for (let i = 1; i < 15; i++) tick(copy)
+    for (let i = 1; i < 24; i++) tick(copy)
     assert.deepEqual(foundLoot(resumed), [crumb])
-    for (let i = 0; i < 26; i++) tick(copy)
+    for (let i = 0; i < 42; i++) tick(copy)
     assert.ok(resumed.opened)
     assert.deepEqual(foundLoot(resumed), [crumb, berry])
     assert.deepEqual(resumed.grid?.cells[berry.id], expected.cells[berry.id])

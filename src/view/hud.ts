@@ -5,6 +5,7 @@ import {
   kinds,
   map,
   owner,
+  poolOf,
   quests,
   rules,
   slots,
@@ -19,7 +20,7 @@ import { canSee, known } from '../core/perception'
 import { cellCount, usedCells } from '../core/pocket'
 import { jobs, missing } from '../core/profile'
 import { footstepSignal } from '../core/sensors'
-import { blockedExit, nearPassage, overload, remaining, searchNoise, travelTime } from '../core/sim'
+import { blockedExit, nearPassage, remaining, travelTime } from '../core/sim'
 import type { Screen } from '../platform/host'
 import {
   box,
@@ -54,14 +55,8 @@ function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-function exitLimit(exit: Exit) {
-  return exit.maxSlots == null ? '不限重' : `限重 ${exit.maxSlots}`
-}
-
 function returnHint(run: Run, exit: Exit) {
   if (!known(run, exit.at)) return '未发现'
-  const over = overload(run, exit)
-  if (over) return `超重 ${over}`
   const seconds = travelTime(run, exit)
   return Number.isFinite(seconds) ? `约${seconds}秒` : '探路中'
 }
@@ -145,7 +140,7 @@ function status(ui: UI, app: Session, screen: Screen) {
   const q = quests[run.quest]
   if (q) {
     const list = kinds(need)
-      .map(k => `${items[k].name}×${need[k]}`)
+      .map(k => app.panel === 'bag' ? items[k].name : `${items[k].name}×${need[k]}`)
       .join('  ')
     box(c, x, 92, 209, 32, 13, glass)
     text(c, list || '材料已齐，带回鼠窝', x + 104, 108, 16, list ? paper : mint, 'center', '', 0, 195)
@@ -214,7 +209,7 @@ function cue(ui: UI, app: Session, screen: Screen) {
   const action = run.action
   if (action && action.type !== 'search') {
     const label = {
-      gnaw: '咔嚓咔嚓', burrow: '钻进去', eat: '吃东西', timer: '拧钟', marble: '放玻璃珠', extract: '钻洞中',
+      gnaw: '咔嚓咔嚓', burrow: '钻进去', timer: '拧钟', extract: '钻洞中',
     }[action.type]
     const px = clamp(x, edge + 83, width - edge - 83)
     const below = signal ? Math.sin(signal.angle) < 0 : action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
@@ -228,7 +223,7 @@ function cue(ui: UI, app: Session, screen: Screen) {
     const done = !kinds(missing(app.profile, run.pocket)).length
     const target = done ? map.exits[0] : map.sites.find(s => s.id === rules.tutorial.firstSearchSite)!
     const opened = run.containers[target.id]?.opened
-    const message = done ? '材料齐了，去 A 长按回家' : opened ? '查看坐垫，拿走材料' : '靠近沙发坐垫，轻翻找棉絮'
+    const message = done ? '材料齐了，去 A 长按回家' : opened ? '查看坐垫，拿走材料' : '靠近沙发坐垫，点搜索找棉絮'
     if (!within(run.pos, target.at, mouseTerrain(run))) {
       const route = path(run.pos, target.at, run.explored, mouseTerrain(run))
       const next = route.find(cell => distance(cell, run.pos) >= 1.5) ?? target.at
@@ -351,23 +346,17 @@ function controls(ui: UI, app: Session, screen: Screen) {
     if (boxState.opened) {
       ui.button(left, cy - 24, 161, 52, '查看物品', press, 'plain')
     } else {
-      for (const fast of [true, false]) {
-        const noise = searchNoise(s, fast) + alertness(run).hearing
-        const a = cy - (fast ? 111 : 30)
-        ui.button(left, a, 161, 66, '', () => app.interact(fast), fast ? 'red' : 'green')
-        const label = fast ? '快翻' : '轻翻'
-        text(c, boxState.search?.done ? `${label} · 续搜` : label, left + 80, a + 22, 20, ink)
-        text(c, `声距 ${noise} 步`, left + 80, a + 46, 15, ink)
-      }
+      const noise = poolOf(s).noise + alertness(run).hearing
+      ui.button(left, cy - 30, 161, 66, '', press, 'green')
+      text(c, boxState.search?.done ? '继续搜索' : '搜索', left + 80, cy - 8, 21, ink)
+      text(c, `声距 ${noise} 步`, left + 80, cy + 16, 15, ink)
     }
   } else if (target.type === 'extract') {
     const exit = map.exits.find(e => e.id === target.id)!
     const reason = blockedExit(run, exit)
-    const over = overload(run, exit)
     ui.button(left, cy - 30, 161, 66, '', press, reason ? 'plain' : 'green')
-    text(c, over ? '整理口袋' : `长按回家`, left + 80, cy - 8, 21, ink)
-    const detail = over ? `超重 ${over}` : `${exit.holdSec} 秒`
-    text(c, `${exit.id} ${exitLimit(exit)} · ${detail}`, left + 80, cy + 16, 16, ink, 'center', '', 0, 143)
+    text(c, '长按回家', left + 80, cy - 8, 21, ink)
+    text(c, reason || `出口 ${exit.id} · ${exit.holdSec} 秒`, left + 80, cy + 16, 16, ink, 'center', '', 0, 143)
   } else {
     ui.button(left, cy - 27, 161, 58, target.type === 'pickup' ? '捡回来' : '拧钟  0.6秒', press, 'green')
   }
@@ -417,7 +406,7 @@ export function fullMap(ui: UI, app: Session) {
   }
   for (const e of map.exits) {
     if (!known(run, e.at)) continue
-    const color = overload(run, e) ? '#775c58' : e.id === 'A' ? '#fff5c0' : '#92ffbd'
+    const color = e.id === 'A' ? '#fff5c0' : '#92ffbd'
     const route = path(run.pos, e.at, run.explored, mouseTerrain(run))
     if (route.length) stroke(c, color, 0.42, [...center(run.pos)], ...route)
     oval(c, e.at[0], e.at[1], 2, 2, color, ink, 0.3)
@@ -441,9 +430,9 @@ export function fullMap(ui: UI, app: Session) {
   for (const [i, e] of map.exits.entries()) {
     const found = known(run, e.at)
     text(c, `${e.id}  ${found ? e.name : '未知出口'}`, 740, 150 + i * 76, 20, ink)
-    text(c, `${exitLimit(e)}  ·  ${returnHint(run, e)}`, 740, 182 + i * 76, 18, '#9d4827')
+    text(c, found ? `回家${returnHint(run, e)}` : '靠近后显示路线', 740, 182 + i * 76, 18, '#9d4827')
   }
-  text(c, '沿已探索的路步行估时', 740, 298, 16, '#77402e')
+  text(c, '步行估时含钻洞时间', 740, 298, 16, '#77402e')
   oval(c, 673, 336, 7, 7, '#48e8d1', ink, 2)
   text(c, '你', 704, 336, 17, ink)
   oval(c, 751, 336, 7, 7, '#fb5538', ink, 2)

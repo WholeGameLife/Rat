@@ -8,6 +8,14 @@ export const dark = '#341f2b'
 export const gold = '#ffcf57'
 export const tau = Math.PI * 2
 
+// Outer cloth, trim and lining for the shop and the equipped pocket.
+export const fabrics = {
+  cloth: ['#338479', '#88d6ac', '#dbffcd'],
+  patch: ['#ae4d37', '#f49763', '#ffe8a8'],
+  saddle: ['#435e82', '#79afd0', '#d2f4ec'],
+  travel: ['#814465', '#d88896', '#ffe1b5'],
+} as const
+
 export function local(c: Ctx, x: number, y: number, scale = 1, rotation = 0) {
   c.save()
   c.translate(x, y)
