@@ -33,7 +33,7 @@ export class Session {
   drag?: BagDrag
   focus?: string
   mapOpen = false
-  mapTouch?: number
+  mapTouch?: { id: number; start: number }
   sprintTouch?: number
   exitTouch?: number
   stick?: Stick
@@ -235,7 +235,7 @@ export class Session {
     this.panel = 'bag'
     this.site = site
     this.lootPage = 0
-    this.selectItem(site ? undefined : this.run.pocket[0])
+    this.selectItem()
     this.mapOpen = false
   }
 
@@ -284,9 +284,9 @@ export class Session {
   }
 
   interact() {
-    if (this.panel !== 'run' || this.run.action) return
+    if (this.panel !== 'run' || this.mapOpen || this.run.action) return
     const target = this.target
-    if (!target) return this.notify('靠近带标记的家具、时钟或洞口')
+    if (!target) return this.notify('靠近标记物品、家具、时钟或洞口')
     const { id, type } = target
     if (type === 'pickup') {
       const item = this.run.ground.find(g => g.item.id === id)!.item

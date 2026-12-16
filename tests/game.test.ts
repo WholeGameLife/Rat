@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { config, frames, map, mouse, owner, price, rules, slots, unit, type ItemId, type Vec } from '../src/core/config'
-import { axis, blocked, center, directions, distance, index, mouseTerrain, passages, path, shelter, steps, visible } from '../src/core/grid'
+import { axis, blocked, center, directions, distance, index, mouseTerrain, passages, path, roomAt, shelter, steps, visible } from '../src/core/grid'
+import { missionSummary } from '../src/core/missions'
 import type { Command, Input, Run } from '../src/core/model'
 import { alertness, inSight, soundPath } from '../src/core/owner'
 import { canSee, explore, inView, known, terrainLight } from '../src/core/perception'
-import { buy, deliver, depart, drawLoot, fresh, jobs, sell, settle, trial } from '../src/core/profile'
+import { buy, deliver, depart, drawLoot, fresh, sell, settle, trial } from '../src/core/profile'
 import { blockedExit, foundLoot, nearPassage, terminal, tick, travelTime, walkSpeed } from '../src/core/sim'
 import { Store, type StoragePort } from '../src/platform/store'
 
@@ -621,7 +622,7 @@ test('混合稀有度逐件计时，提前拿走车头后饼干屑和莓果干�
   assert.equal(box.opened, true)
 })
 
-test('搜索只能先拿已揭晓物品，移动中止后读档续搜，不重复掉落、不重计房间', () => {
+test('搜索只能先拿已揭晓物品，移动中止后读档续搜，不重复掉落或记录路线', () => {
   const profile = fresh()
   const run = depart(profile, 37)
   run.pos = center(map.sites.find(s => s.id === 'Z1')!.at)
@@ -642,7 +643,7 @@ test('搜索只能先拿已揭晓物品，移动中止后读档续搜，不重�
   assert.deepEqual(foundLoot(box), [])
   tick(run, { x: -1 })
   assert.equal(run.action, undefined)
-  assert.equal(jobs(run).rooms, 0)
+  assert.deepEqual(run.route, ['A'])
   const port = new Memory()
   assert.ok(new Store(port).save(profile))
   const copy = new Store(port).load().profile.run!
@@ -657,15 +658,91 @@ test('搜索只能先拿已揭晓物品，移动中止后读档续搜，不重�
   assert.equal(act(copy, { ...take, id: second.id }, 42).open, 'Z1')
   assert.deepEqual(copy.containers.Z1.loot, [last])
   assert.deepEqual(copy.pocket, [first, second])
-  assert.equal(jobs(copy).rooms, 1)
+  assert.deepEqual(copy.route, ['A', 'Z1'])
   assert.equal(act(copy, search).open, 'Z1')
   copy.pos = [9, 9]
   act(copy, { type: 'search', id: 'L1' }, 48)
   assert.deepEqual(copy.route, ['A', 'Z1', 'L1'])
-  assert.equal(jobs(copy).rooms, 1)
+  assert.equal(missionSummary(copy.mission).progress, 0)
 })
 
-test('两项局内奖励叠加，安全回窝只发一次，失败丢失，下一局清零', () => {
+test('同种子复现任务，各点分属不同房间，驻守圈在可达空地上', () => {
+  const types = new Set<string>()
+  const spots = new Set<number>()
+  for (let seed = 1; seed <= 100; seed++) {
+    const run = depart(fresh(), seed)
+    const { mission } = run
+    assert.deepEqual(depart(fresh(), seed).mission, mission)
+    assert.equal(mission.points.length, 3)
+    assert.equal(new Set(mission.points.map(p => roomAt(p.at))).size, 3)
+    types.add(mission.type)
+    for (const point of mission.points) spots.add(index(point.at))
+  }
+  assert.deepEqual(types, new Set(['find', 'guard']))
+  assert.equal(spots.size, map.missionSpots.length)
+  for (const spot of map.missionSpots) {
+    assert.ok(Number.isFinite(steps(map.spawn, spot)))
+    const radius = rules.mission.guardRadius
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        assert.equal(blocked(spot[0] + dx, spot[1] + dy), false)
+      }
+    }
+  }
+})
+
+test('寻物只计入成功装袋的标记物，满包、同名物品和重复拾取不增加进度，续局保留已找到的点', () => {
+  const profile = fresh()
+  const run = depart(profile, 4)
+  assert.ok(run.mission.type === 'find')
+  const [first, ...rest] = run.mission.points
+  const take = { type: 'take', id: first.id } as const
+  assert.equal(act(run, take).save, undefined)
+  run.pos = [...first.at]
+  for (let i = 0; i < 16; i++) {
+    const item = { kind: first.kind, id: `filler:${i}` }
+    run.ground.push({ item, pos: [...run.pos] })
+    act(run, { type: 'take', id: item.id })
+  }
+  assert.equal(run.pocket.length, 16)
+  assert.equal(act(run, take).save, undefined)
+  assert.equal(missionSummary(run.mission).progress, 0)
+  assert.equal(act(run, { ...take, exchange: ['filler:0'] }).save, true)
+  assert.equal(first.found, true)
+  act(run, { type: 'drop', id: first.id })
+  act(run, take)
+  assert.equal(missionSummary(run.mission).progress, 1)
+  for (const item of [...run.pocket]) act(run, { type: 'drop', id: item.id })
+  const port = new Memory()
+  assert.ok(new Store(port).save(profile))
+  const resumed = new Store(port).load().profile
+  const copy = resumed.run!
+  assert.deepEqual(copy.mission, run.mission)
+  assert.equal(copy.ground.filter(g => g.item.id === first.id).length, 1)
+  for (const point of rest) {
+    copy.pos = [...point.at]
+    assert.ok(act(copy, { type: 'take', id: point.id }).save)
+  }
+  assert.equal(missionSummary(copy.mission).progress, 3)
+  assert.equal(settle(resumed, run.id, 'extracted', 'A').mission?.coins, rules.mission.coins)
+})
+
+test('旧局补发同种子任务，重复读档不再生成地面物品', () => {
+  const profile = fresh()
+  const run = depart(profile, 7)
+  const expected = structuredClone(run.mission)
+  run.ground = [{ pos: [4, 6], item: { id: 'old', kind: 'marble' } }]
+  Reflect.deleteProperty(run, 'mission')
+  const store = new Store(new Memory())
+  assert.ok(store.save(profile))
+  const restored = store.load().profile
+  assert.deepEqual(restored.run!.mission, expected)
+  assert.equal(restored.run!.ground.length, 4)
+  assert.ok(store.save(restored))
+  assert.deepEqual(store.load().profile.run!.ground, restored.run!.ground)
+})
+
+test('开路和搜索不发奖，任一圈连续驻守 30 秒后回窝只发一次，失败丢失，下一局清零', () => {
   const profile = fresh()
   const run = depart(profile, 37)
   for (const id of ['sofa', 'parcel', 'west']) {
@@ -673,28 +750,50 @@ test('两项局内奖励叠加，安全回窝只发一次，失败丢失，下�
     run.pos = center(p.a)
     act(run, { type: 'gnaw', id }, frames(p.seconds))
   }
-  assert.equal(jobs(run).coins, 18)
+  assert.equal(alertness(run).anger, 60)
   for (const [id, duration] of [['L1', 48], ['R1', 84], ['K1', 48]] as const) {
     run.pos = center(map.sites.find(s => s.id === id)!.at)
     assert.equal(act(run, { type: 'search', id }, duration).open, id)
   }
-  assert.deepEqual(jobs(run), { breaches: 3, rooms: 3, coins: 30 })
+  assert.deepEqual(missionSummary(run.mission), { type: 'guard', progress: 0, goal: 30, coins: 0 })
+  assert.ok(run.mission.type === 'guard')
+  const [first, second] = run.mission.points
+  run.owner.wait = frames(60)
+  run.pos = [...first.at]
+  advance(run, {}, frames(12))
+  assert.equal(missionSummary(run.mission).progress, 12)
+  run.pos = [...second.at]
+  tick(run)
+  assert.equal(first.elapsed, 0)
+  assert.equal(second.elapsed, 1)
+  run.pos[0] += rules.mission.guardRadius
+  advance(run, {}, frames(30) - 2)
+  assert.equal(second.elapsed, frames(30) - 1)
+  assert.equal(missionSummary(run.mission).coins, 0)
+  const store = new Store(new Memory())
+  assert.ok(store.save(profile))
+  const copy = store.load().profile.run!
+  assert.deepEqual(copy.mission, run.mission)
+  tick(copy, { x: 1 })
+  assert.equal(missionSummary(copy.mission).progress, 0)
+  assert.equal(tick(run).save, true)
+  assert.equal(missionSummary(run.mission).coins, 30)
   assert.equal(profile.coins, 0)
   for (const outcome of ['caught', 'abandoned', 'timeout'] as const) {
     const failed = structuredClone(profile)
-    assert.equal(settle(failed, run.id, outcome).jobs?.coins, 0)
+    assert.equal(settle(failed, run.id, outcome).mission?.coins, 0)
     assert.equal(failed.coins, 0)
   }
   run.pos = center(map.spawn)
   const result = act(run, { type: 'extract', id: 'A' }, frames(2))
   assert.equal(result.outcome, 'extracted')
   const receipt = settle(profile, run.id, result.outcome, result.exit)
-  assert.equal(receipt.jobs?.coins, 30)
+  assert.equal(receipt.mission?.coins, 30)
   assert.equal(receipt.value, 0)
   assert.equal(settle(profile, run.id, 'extracted', 'A'), receipt)
   assert.equal(profile.coins, 30)
   const next = depart(profile, 37)
-  assert.deepEqual(jobs(next), { breaches: 0, rooms: 0, coins: 0 })
+  assert.equal(missionSummary(next.mission).progress, 0)
   assert.equal(alertness(next).anger, 0)
 })
 

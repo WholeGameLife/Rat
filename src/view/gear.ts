@@ -84,10 +84,13 @@ export function gearSlots(ui: UI, app: Session, right: number, top: number) {
 export function wornGear(c: Ctx, loadout: SensorLoadout, x: number, y: number) {
   sensorSlots.forEach((slot, i) => {
     const tier = loadout[slot]
-    const left = x + i * 108
-    box(c, left, y, 101, 38, 13, '#371d2be8', colors[tier][1], 1.8)
-    sensorIcon(c, slot, tier, left + 22, y + 19, 0.56)
-    text(c, stat(slot, tier), left + 67, y + 19, 16, colors[tier][2])
+    const cy = y + i * 64 + 32
+    const [, shade, cloth] = colors[tier]
+    box(c, x, cy - 23, 46, 46, 10, gradient(c, cy - 23, cy + 23, cloth, shade), shade, 1.5)
+    sensorIcon(c, slot, tier, x + 23, cy, 0.72)
+    text(c, sensorNames[slot], x + 57, cy - 10, 17, paper, 'left')
+    text(c, sensors.tiers[tier].name, x + 57, cy + 12, 15, cloth, 'left')
+    text(c, stat(slot, tier), x + 206, cy, 18, cloth, 'right')
   })
 }
 

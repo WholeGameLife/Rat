@@ -66,8 +66,10 @@ function draw() {
   ui.clear()
   if (app.profile.run) {
     drawWorld(c, app.run, width, height, edge, app.time, app.ripples)
-    hud(ui, app, screen)
-    if (app.panel === 'bag') bag(ui, app, screen)
+    if (!app.mapOpen) {
+      if (app.panel === 'bag') bag(ui, app, screen)
+      else hud(ui, app, screen)
+    }
     ui.offset(left, top)
     if (app.panel === 'pause') {
       dim()
@@ -86,21 +88,11 @@ function draw() {
       else homePanel(ui, app)
     }
   }
-  if (app.toast && app.time < app.toastUntil) {
-    if (app.panel === 'bag') {
-      const x = -left + edge + 18
-      const y = 235 - top
-      const first = app.toast.slice(0, 12)
-      const second = app.toast.slice(12)
-      box(c, x, y, 218, second ? 67 : 42, 15, dark, '#fbba67', 2)
-      text(c, first, x + 109, y + 21, 16, paper)
-      if (second) text(c, second, x + 109, y + 45, 16, paper)
-    } else {
-      const y = app.profile.run ? 144 : 446
-      const w = Math.min(700, app.toast.length * 20 + 55)
-      box(c, 480 - w / 2, y - 22, w, 44, 18, dark, '#fbba67', 2)
-      text(c, app.toast, 480, y, 18, paper)
-    }
+  if (app.toast && app.time < app.toastUntil && !app.mapOpen && app.panel !== 'bag') {
+    const y = app.profile.run ? 144 : 446
+    const w = Math.min(570, app.toast.length * 20 + 55)
+    box(c, 480 - w / 2, y - 22, w, 44, 18, dark, '#fbba67', 2)
+    text(c, app.toast, 480, y, 18, paper, 'center', '', 0, w - 24)
   }
   if (app.error) {
     dim()
@@ -159,11 +151,7 @@ host.listen({
       draw()
       return
     }
-    if (!app.active || app.prompt || app.mapOpen) return
-    if (app.panel === 'bag') {
-      app.closeBag()
-      draw()
-    }
+    if (!app.active || app.prompt || app.mapOpen || app.panel === 'bag') return
     if (x < screen.width * 0.47 && y > screen.height * 0.46 && !app.stick) {
       app.stick = { id, x, y, dx: 0, dy: 0 }
       return
@@ -190,9 +178,10 @@ host.listen({
       return
     }
     if (app.stick?.id === id) app.stick = undefined
-    if (app.mapTouch === id) {
+    if (app.mapTouch?.id === id) {
+      if (cancel || app.time - app.mapTouch.start >= 0.3) app.mapOpen = false
       app.mapTouch = undefined
-      app.mapOpen = false
+      draw()
     }
     if (app.sprintTouch === id) {
       app.sprintTouch = undefined
@@ -221,19 +210,24 @@ host.listen({
       return
     }
     if (code === 'Escape') {
-      if (app.panel === 'bag') app.closeBag()
+      if (app.mapOpen) app.mapOpen = false
+      else if (app.panel === 'bag') app.closeBag()
       else if (app.panel === 'pause') app.resume()
       else if (app.active) app.pause()
       else app.home()
       return
     }
     if (!app.active) return
+    if (code === 'KeyM' && !app.drag) app.mapOpen = true
+    if (app.mapOpen) {
+      if (app.panel === 'run') app.keys.add(code)
+      return
+    }
     if (code === 'KeyR' && app.panel === 'bag') {
       app.rotateItem()
       return
     }
     app.keys.add(code)
-    if (code === 'KeyM' && app.panel === 'run') app.mapOpen = true
     if (code === 'KeyB') app.toggleBag()
     if (code === 'KeyQ') app.tunnel('burrow')
     if (code === 'KeyR') app.tunnel('gnaw')

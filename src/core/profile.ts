@@ -15,14 +15,16 @@ import {
   rules,
   unit,
   upgrades,
+  xorshift32,
   type Counts,
   type Item,
   type ItemId,
   type Start,
 } from './config'
-import { center, emptyExploration, roomAt } from './grid'
+import { center, emptyExploration } from './grid'
 import { migrateHouse } from './legacyHouse'
-import type { Container, Outcome, Profile, Receipt, Run } from './model'
+import { missionSummary, spawnMission } from './missions'
+import type { Container, Ground, Outcome, Profile, Receipt, Run } from './model'
 import { explore, restoreTrail } from './perception'
 import { bags, restoreLayout, type BagId } from './pocket'
 import { sensorSlots, validTier, type SensorSlot } from './sensors'
@@ -44,9 +46,7 @@ export function drawLoot(seed: number, id: number) {
     const keys = kinds(weights).sort()
     const loot: Item[] = []
     for (let i = 0; i < draws; i++) {
-      random ^= random << 13
-      random ^= random >>> 17
-      random = (random ^ (random << 5)) >>> 0
+      random = xorshift32(random)
       let roll = (random / 2 ** 32) * 100
       const kind = keys.find(k => (roll -= has(weights, k)) < 0)
       if (!kind) throw new Error(`掉落权重有误 ${site.id}`)
@@ -98,13 +98,15 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
   const id = ++profile.serial
   const set = modifiers(profile)
   const start = owner.startPatrolIndex
+  const loot = drawLoot(seed, id)
+  const ground: Ground[] = []
   const run: Run = {
     id,
     start: 'normal',
     version: config.designVersion,
     seed,
     frame: 0,
-    ...drawLoot(seed, id),
+    ...loot,
     pos: center(map.spawn),
     explored: emptyExploration(),
     facing: [1, 0],
@@ -122,7 +124,8 @@ export function depart(profile: Profile, seed: number, carry?: ItemId): Run {
     hungryTicks: 0,
     pocket: [],
     breaches: [],
-    ground: [],
+    ground,
+    mission: spawnMission(loot.random, id, ground),
     usedTimers: [],
     pending: [],
     timers: map.timers.map(t => t.id),
@@ -174,6 +177,7 @@ export function restoreRun(run: Run) {
   }
   if (!run.explored) restoreTrail(run)
   restoreLayout(run)
+  run.mission ??= spawnMission(run.random, run.id, run.ground)
 }
 
 export function restoreProfile(profile: Profile) {
@@ -201,14 +205,6 @@ export function restoreProfile(profile: Profile) {
     if (!owned.has(current) && current !== 'travel') profile.run.bag = profile.bag
     restoreRun(profile.run)
   }
-}
-
-export function jobs(run: Run) {
-  const { breach, rooms } = rules.jobs
-  const searched = new Set(map.sites.filter(s => run.containers[s.id]?.opened).map(s => roomAt(s.at)))
-  const breaches = run.breaches.length
-  const coins = (breaches >= breach.goal ? breach.coins : 0) + (searched.size >= rooms.goal ? rooms.coins : 0)
-  return { breaches, rooms: searched.size, coins }
 }
 
 // The preview scenarios always own a fresh in-memory profile, including the settlement screen.
@@ -268,7 +264,7 @@ export function settle(profile: Profile, id: number, outcome: Outcome, exit?: st
   const run = profile.run
   if (!run || run.id !== id) throw new Error('局号不匹配')
   const ok = outcome === 'extracted'
-  const tasks = jobs(run)
+  const mission = missionSummary(run.mission)
   const receipt: Receipt = {
     id,
     outcome,
@@ -277,10 +273,10 @@ export function settle(profile: Profile, id: number, outcome: Outcome, exit?: st
     items: run.pocket,
     value: ok ? price(run.pocket.filter(i => !i.carried)) : 0,
     elapsed: Math.ceil(run.frame / hz),
-    jobs: { ...tasks, coins: ok ? tasks.coins : 0 },
+    mission: { ...mission, coins: ok ? mission.coins : 0 },
   }
   if (ok) {
-    profile.coins += tasks.coins
+    profile.coins += mission.coins
     for (const { kind } of run.pocket) {
       profile.stash[kind] = has(profile.stash, kind) + 1
       profile.collection[kind] = 1

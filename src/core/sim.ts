@@ -17,11 +17,11 @@ import {
 } from './config'
 import { axis, center, distance, mouseTerrain, move, passages, same, shelter, steps, within } from './grid'
 import { lootGrid } from './lootGrid'
+import { recordPickup, updateGuard } from './missions'
 import type { Action, Command, Container, Events, Input, Outcome, PocketCommand, Run, Target } from './model'
 import { alertness, updateOwner } from './owner'
 import { explore } from './perception'
 import { firstFit, fits } from './pocket'
-import { jobs } from './profile'
 
 export const remaining = (run: Run) => Math.max(0, rules.limitSec - Math.floor(run.frame / hz))
 export const weightFactor = (run: Run) => (slots(run.pocket) >= rules.heavyFromSlots ? rules.heavySpeedFactor : 1)
@@ -125,6 +125,7 @@ function take(run: Run, cmd: Extract<Command, { type: 'take' }>, events: Events)
   for (const old of outgoing) delete run.layout[old.id]
   run.layout[item.id] = { ...at }
   run.pocket = [...remaining, item]
+  recordPickup(run.mission, item.id, events)
   events.save = true
 }
 
@@ -235,15 +236,11 @@ function complete(run: Run, action: Action, events: Events) {
       run.breaches.push(id)
       run.pos = center(near.inside ? run.pos : near.mouth)
       const delta = alertness(run).anger - before
-      const job = rules.jobs.breach
-      events.notice = run.breaches.length === job.goal
-        ? `开路任务完成！回窝领 ${job.coins} 米币`
-        : `${near.p.name}咬通啦！${delta ? `主人怒气 +${delta}` : '主人怒气已满'}`
+      events.notice = `${near.p.name}咬通啦！${delta ? `主人怒气 +${delta}` : '主人怒气已满'}`
     }
     explore(run)
   }
   if (type === 'search') {
-    const before = jobs(run).rooms
     run.containers[id].opened = true
     delete run.containers[id].search
     run.route.push(id)
@@ -258,8 +255,6 @@ function complete(run: Run, action: Action, events: Events) {
         events.notice = hint.hint
       }
     }
-    const job = rules.jobs.rooms
-    if (before < job.goal && jobs(run).rooms >= job.goal) events.notice = `探屋任务完成！回窝领 ${job.coins} 米币`
   }
   if (type === 'timer') {
     const sound = config.distractions.timer
@@ -361,6 +356,7 @@ export function tick(run: Run, input: Input = {}): Events {
     !!finished && action?.type === 'extract'
   )
   if (events.outcome === 'extracted') events.exit = action?.id
+  if (!events.outcome) updateGuard(run, events)
   if (!events.outcome && action) {
     if (action.type === 'search') {
       const scan = run.containers[action.id].search!

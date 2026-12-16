@@ -113,7 +113,7 @@ function face(c: Ctx, t: number, little = false) {
   c.restore()
 }
 
-function hero(c: Ctx, t: number) {
+export function hero(c: Ctx, t: number) {
   const bounce = Math.sin(t * 2.8)
   oval(c, 20, 185, 138, 19, '#371c32a8')
   const tail = [

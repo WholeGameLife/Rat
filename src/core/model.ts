@@ -1,5 +1,6 @@
 import type { Counts, Item, Point, Start, Vec } from './config'
 import type { LootGrid } from './lootGrid'
+import type { Mission, MissionSummary } from './missions'
 import type { BagId, Placement } from './pocket'
 import type { SensorSlot, SensorLoadout, ScentMark } from './sensors'
 
@@ -82,6 +83,7 @@ export interface Run {
   containers: Record<string, Container>
   breaches: string[]
   ground: Ground[]
+  mission: Mission
   usedTimers: string[]
   timers: string[]
   owner: Owner
@@ -99,7 +101,7 @@ export type Receipt = {
   items: Item[]
   value: number
   elapsed: number
-  jobs?: { breaches: number; rooms: number; coins: number }
+  mission?: MissionSummary
 }
 
 export interface Profile {

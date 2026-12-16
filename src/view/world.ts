@@ -1,11 +1,13 @@
 import { map, owner, rules, slots, type Point, type Site, type Vec } from '../core/config'
 import { distance, ray, shelter } from '../core/grid'
+import { missionPickup } from '../core/missions'
 import type { Run, Sound } from '../core/model'
 import { alertness } from '../core/owner'
 import { canSee } from '../core/perception'
 import { nearPassage } from '../core/sim'
 import { drawFog } from './fog'
 import { drawCabinet, drawTable, drawUpholstery } from './furnishings'
+import { missionInRoom } from './missions'
 import { drawCover, drawPassages } from './scenery'
 import { drawScent } from './signals'
 import {
@@ -375,10 +377,10 @@ export function drawWorld(c: Ctx, run: Run, width: number, height: number, edge:
       )
       spark(c, x + 22, y - 9, 6)
     }
-    if (s.id === rules.tutorial.firstSearchSite && run.quest === 0 && !boxState.opened)
-      itemIcon(c, 'lint', x + 33, y + 18, 0.78)
   }
+  missionInRoom(c, run, tile, t)
   for (const ground of run.ground) {
+    if (missionPickup(run.mission, ground.item.id)) continue
     if (canSee(run, ground.pos)) itemIcon(c, ground.item.kind, ground.pos[0] * tile + 19, ground.pos[1] * tile + 8, 0.76)
   }
   for (const ripple of ripples) {

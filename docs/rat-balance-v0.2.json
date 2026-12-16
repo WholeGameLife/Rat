@@ -20,9 +20,11 @@
     "maxCatchUpSteps": 3,
     "checkpointSec": 10,
     "interactRange": 1.5,
-    "jobs": {
-      "breach": { "goal": 3, "coins": 18 },
-      "rooms": { "goal": 3, "coins": 12 }
+    "mission": {
+      "points": 3,
+      "guardSec": 30,
+      "guardRadius": 2,
+      "coins": 30
     },
     "gnaw": {
       "fabric": { "seconds": 1.6, "noise": 7 },
@@ -49,7 +51,6 @@
     "stashLimit": null,
     "protectedQuestItems": true,
     "questGuarantee": "先把带入物移出仓库，再用仓库余量加带入数计算缺口。按 siteOrder 顺序，以 fixedFirst 数组下标对应抽位，仅覆盖尚有缺口的物品，每次扣减一件缺口。",
-    "tutorialCueAt": "L1",
     "seedFallback": 37,
     "groundPickupSec": 0,
     "questAutoAdvance": false,
@@ -112,11 +113,6 @@
     "questProtectBulkSale": true,
     "numericUnitsPerPoint": 300,
     "tickRounding": "ceil",
-    "tutorial": {
-      "firstQuestId": "Q1",
-      "firstSearchSite": "L1",
-      "hintBeforeBlockedPickup": true
-    },
     "recordMode": "highestExtractedSiteLootValue",
     "recordExcludeCarriedIn": true
   },
@@ -430,6 +426,12 @@
         ]
       }
     },
+    "missionSpots": [
+      [14, 7], [21, 25], [33, 15], [6, 19],
+      [51, 12], [77, 18], [64, 28], [83, 27],
+      [6, 46], [22, 40], [30, 63], [21, 52],
+      [51, 47], [64, 39], [75, 46], [66, 60]
+    ],
     "spawn": [
       4,
       6
@@ -1195,7 +1197,7 @@
         "Q1",
         "Q2"
       ],
-      "seed": 37,
+      "seed": 7,
       "warehouse": {},
       "coins": 0,
       "elapsedSec": 0,
@@ -1374,6 +1376,7 @@
     "checksum": "CRC32",
     "commitOn": [
       "depart",
+      "mission",
       "revealSlot",
       "breach",
       "openSite",
