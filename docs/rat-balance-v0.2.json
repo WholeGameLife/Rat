@@ -964,6 +964,12 @@
   ],
   "slice": {
     "name": "场景试玩",
+    "hotelLobby": {
+      "at": [76, 53],
+      "seed": 37,
+      "elapsedSec": 45,
+      "slots": []
+    },
     "hotelGate": {
       "at": [62, 73],
       "seed": 37,

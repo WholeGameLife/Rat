@@ -18,11 +18,11 @@ import {
   type ItemId,
   type Start,
 } from './config'
-import { center, emptyExploration, floorOf } from './grid'
+import { blocked, center, emptyExploration, floorOf, mouseTerrain, restorePosition, same } from './grid'
 import { house, isMapId, levelOf, levels, type Level } from './level'
 import { migrateHouse } from './legacyHouse'
 import { missionSummary, spawnMission } from './missions'
-import type { Container, Ground, Outcome, Owner, Profile, Receipt, Run } from './model'
+import { watchers, type Container, type Ground, type Outcome, type Owner, type Profile, type Receipt, type Run } from './model'
 import { explore, restoreTrail } from './perception'
 import { bags, restoreLayout, type BagId } from './pocket'
 import { sensorSlots, validTier, type SensorSlot } from './sensors'
@@ -84,6 +84,7 @@ function startPatrol(patrol: number[][]): Owner {
 }
 
 const cardsFor = (profile: Profile, map: Level) => map.gates.filter(g => profile.cards.includes(g.id)).map(g => g.id)
+const hotelGeometryRevision = 1
 
 export function depart(profile: Profile, seed: number, carry?: ItemId) {
   if (profile.run) throw new Error('已有一局进行中')
@@ -130,6 +131,7 @@ export function depart(profile: Profile, seed: number, carry?: ItemId) {
     owner: first,
     guards,
   }
+  if (map.id === 'hotel') run.hotelGeometryRevision = hotelGeometryRevision
   if (carry) {
     profile.stash[carry] = has(profile.stash, carry) - 1
     run.pocket.push({ id: `${id}:carry`, kind: carry, carried: true })
@@ -149,17 +151,20 @@ export function restoreRun(run: Run) {
   run.cards ??= []
   run.openGates ??= []
   run.guards ??= []
+  run.breaches ??= []
+  run.ground ??= []
   run.sensors ??= { scent: 0, sound: 0 }
   run.owner.moving ??= false
   run.scentTrail ??= []
   // Only room timers can still ring after loading an older run.
   run.pending = (run.pending ?? []).filter(sound => sound.type === 'timer')
-  if (run.version !== config.designVersion && (run.version === '0.2' || run.version === '0.3')) {
+  if (map.id === 'hotel' && (run.hotelGeometryRevision ?? 0) < hotelGeometryRevision) {
+    repairHotelGeometry(run, map)
+    run.hotelGeometryRevision = hotelGeometryRevision
+  } else if (run.version !== config.designVersion && (run.version === '0.2' || run.version === '0.3')) {
     const draws = drawLoot(run.seed, run.id)
     for (const site of map.sites) run.containers[site.id] ??= draws.containers[site.id]
     if (run.version === '0.2') run.random = draws.random
-    run.breaches ??= []
-    run.ground ??= []
     run.route ??= ['A']
     migrateHouse(run)
   }
@@ -167,6 +172,26 @@ export function restoreRun(run: Run) {
   if (!run.explored) restoreTrail(run)
   restoreLayout(run)
   run.mission ??= spawnMission(run.random, run.id, run.ground, map)
+}
+
+function repairHotelGeometry(run: Run, map: Level) {
+  const terrain = mouseTerrain(run)
+  run.pos = restorePosition(run.pos, map.spawn, terrain)
+  for (const item of run.ground) item.pos = restorePosition(item.pos, map.spawn, terrain)
+  // The hotel's stride is unchanged, so retain the explored trail and add
+  // the view through any partitions that have since been removed.
+  if (run.explored) explore(run)
+
+  const floor = floorOf(map)
+  for (const o of watchers(run)) {
+    const pos = restorePosition(o.pos, map.spawn, floor)
+    const target = restorePosition(o.target, map.spawn, floor)
+    if (same(o.pos, pos) && same(o.target, target) && !o.path.some(cell => blocked(...cell, floor))) continue
+    o.pos = pos
+    o.target = target
+    // As with an interrupted walk, finish the current step before replanning.
+    o.path = same(pos, center(pos)) ? [] : [center(pos)]
+  }
 }
 
 const allCards = Object.values(levels).flatMap(map => map.gates)
@@ -213,8 +238,8 @@ export function restoreProfile(profile: Profile) {
 export function trial(start: Exclude<Start, 'normal'>): Profile {
   const input = config.slice[start]
   const profile = fresh()
-  if (start === 'hotelGate' || start === 'metroGate') {
-    profile.mapId = start === 'hotelGate' ? 'hotel' : 'metro'
+  if (start === 'hotelGate' || start === 'hotelLobby' || start === 'metroGate') {
+    profile.mapId = start === 'metroGate' ? 'metro' : 'hotel'
     profile.cards = levelOf(profile).gates.map(gate => gate.id)
   }
   if (start === 'sensors') {
@@ -241,7 +266,7 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
     guard.pos = center(levelOf(run).patrols[2][guard.waypoint])
     guard.target = [...guard.pos]
   }
-  if (start === 'sofa' || start === 'hotelGate' || start === 'metroGate') {
+  if (start === 'sofa' || profile.mapId !== house.id) {
     restoreTrail(run)
     return profile
   }

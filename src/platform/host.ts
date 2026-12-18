@@ -12,6 +12,7 @@ type MenuRect = { bottom?: number }
 type WindowInfo = { windowWidth: number; windowHeight: number; pixelRatio: number; safeArea?: Rect }
 declare const wx: {
   createCanvas(): HTMLCanvasElement
+  createImage(): HTMLImageElement
   createOffscreenCanvas?(options: { type: '2d'; width: number; height: number }): HTMLCanvasElement
   getWindowInfo?(): WindowInfo
   getSystemInfoSync(): WindowInfo
@@ -25,6 +26,14 @@ declare const wx: {
   onHide(cb: () => void): void
   onShow(cb: () => void): void
   onWindowResize?(cb: () => void): void
+}
+
+// Create the native image only after the primary WeChat canvas exists.
+export function loadImage(path: string, ready: (image: HTMLImageElement) => void) {
+  const image = __WEB__ ? new Image() : wx.createImage()
+  image.onload = () => ready(image)
+  image.onerror = () => console.warn('插画载入失败', path)
+  image.src = path
 }
 
 export function offscreenCanvas(width: number, height: number) {

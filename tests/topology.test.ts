@@ -28,7 +28,7 @@ for (const map of [levels.hotel, levels.metro]) {
 
   test(map.name + '：选图预览逐格可通行，捷径节省步数按相同搜点和出口计算', () => {
     const routes = map.routes.map(r => traceRoute(map, r))
-    assert.deepEqual(routes.map(r => r.cells.length - 1), map.id === 'hotel' ? [221, 278, 206] : [131, 257, 239])
+    assert.deepEqual(routes.map(r => r.cells.length - 1), map.id === 'hotel' ? [221, 282, 198] : [131, 257, 239])
     for (const [i, route] of routes.entries()) {
       assert.deepEqual(route.cells[0], map.spawn)
       const end = route.cells[route.cells.length - 1]

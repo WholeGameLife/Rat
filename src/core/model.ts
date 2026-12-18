@@ -61,6 +61,7 @@ export type Outcome = 'caught' | 'timeout' | 'extracted' | 'abandoned'
 export interface Run {
   id: number
   mapId: MapId
+  hotelGeometryRevision?: number
   cards: string[]
   openGates: string[]
   version: string

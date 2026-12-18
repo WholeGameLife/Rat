@@ -8,20 +8,20 @@ import type { Screen } from '../platform/host'
 import { hero } from './den'
 import { wornGear } from './gear'
 import {
-  box, coin, dark, fabrics, glow, gold, gradient, ink, itemIcon, local, oval, pack, paper,
-  paw, spark, stroke, tau, text, type Ctx,
+  box, coin, dark, fabrics, glow, gold, gradient, ink, inkBox, itemIcon, local, oval, pack, palette, paper,
+  paperBackdrop, paw, spark, stroke, tau, text, type Ctx,
 } from './paint'
 import { mapButton, soundDial, vitals } from './status'
 import type { UI } from './widgets'
 
 const tiers = [
-  ['#fff4ce', '#edc28d', '#ae6941'],
-  ['#d5ffde', '#83d6ba', '#378879'],
-  ['#efe2ff', '#c0a2e4', '#845994'],
-  ['#fff7a8', '#ffb83f', '#c8692e'],
+  ['#faf2e2', '#e8d7bc', ink],
+  ['#d8eff0', '#8ec7cb', palette.tealDark],
+  ['#f0dde6', '#c595ad', '#6c3b55'],
+  ['#fbf0c4', '#e5b856', palette.goldDeep],
 ]
 
-const mint = '#9af0cd'
+const mint = palette.tealLight
 const statusWidth = 244
 const packWidth = 338
 const sideWidth = 314
@@ -121,7 +121,7 @@ export function endDrag(app: Session, screen: Screen, x: number, y: number, canc
 }
 
 const grades = ['普通', '优良', '稀有', '珍藏']
-const accents = [paper, mint, '#e1bbff', gold]
+const accents = [paper, mint, '#d79aa0', gold]
 
 function tileRect(x: number, y: number, w: number, h: number, size: number) {
   const width = w * size
@@ -149,7 +149,7 @@ function concealed(c: Ctx, tile: Tile, active: boolean) {
   const { x, y, width, height } = tile
   // Clip one stripe pattern to the entire footprint, covering internal cell lines.
   c.save()
-  box(c, x + 1, y + 1, width - 2, height - 2, 3, '#0d222c', active ? '#c5f5ff' : '#638994', active ? 2.5 : 1.5)
+  box(c, x + 1, y + 1, width - 2, height - 2, 3, '#3c2924', active ? palette.tealLight : '#7b6156', active ? 2.5 : 1.6)
   c.clip()
   c.beginPath()
   for (let dx = -height; dx < width; dx += 8) {
@@ -157,7 +157,7 @@ function concealed(c: Ctx, tile: Tile, active: boolean) {
     c.lineTo(x + dx + height, y)
   }
   c.lineWidth = 2
-  c.strokeStyle = active ? '#244754' : '#1c3741'
+  c.strokeStyle = active ? '#5c4239' : '#4d362e'
   c.stroke()
   c.restore()
 }
@@ -249,7 +249,7 @@ function character(ui: UI, app: Session, grid: Grid, item?: Item) {
   const { c } = ui
   const { x, panelY: y } = grid
   const mid = x + statusWidth / 2
-  box(c, x, y, statusWidth, panelHeight, 16, gradient(c, y, y + 225, '#884637', '#442938', '#342532'), '#ac754e', 2)
+  inkBox(c, x, y, statusWidth, panelHeight, 10, gradient(c, y, y + 225, '#7e4835', '#4c2c22', '#35201b'), ink, 2.8)
   if (item) {
     details(ui, app, grid, item)
   } else {
@@ -268,9 +268,9 @@ function character(ui: UI, app: Session, grid: Grid, item?: Item) {
 
 function drawGrid(c: Ctx, left: number, top: number, cols: number, rows: number, size: number, bag?: BagId) {
   const board = tileRect(left, top, cols, rows, size)
-  const fill = bag ? gradient(c, top, top + board.height, '#162431', '#223745') : '#203845'
-  box(c, left, top, board.width, board.height, 7, fill, bag ? '#211828' : '#486674', bag ? 3 : 1.5)
-  gridLines(c, board, '#b7ffeb38')
+  const fill = bag ? gradient(c, top, top + board.height, palette.walnutDark, palette.walnut) : palette.walnutDark
+  inkBox(c, left, top, board.width, board.height, 6, fill, ink, bag ? 3 : 2)
+  gridLines(c, board, 'rgba(245,235,216,0.22)')
 
   if (!bag) return
   const mask = bagOf(bag).mask
@@ -316,13 +316,15 @@ function finds(ui: UI, app: Session, grid: Grid) {
   const { sideX: x, panelY: y } = grid
   const cy = y + 32
   const right = x + sideWidth
-  const header = search ? gradient(c, y, y + 56, '#bb4029', '#91271e') : gradient(c, y, y + 56, '#36796f', '#235358')
-  box(c, x, y, sideWidth, panelHeight, 15, '#142733', '#52727d', 2)
-  box(c, x + 7, y + 7, sideWidth - 14, 50, 9, header)
+  const header = search
+    ? gradient(c, y, y + 56, palette.terracotta, palette.terracottaDark)
+    : gradient(c, y, y + 56, palette.teal, palette.tealDark)
+  inkBox(c, x, y, sideWidth, panelHeight, 10, '#4c352c', ink, 2.8)
+  inkBox(c, x + 7, y + 7, sideWidth - 14, 50, 6, header, ink, 2.2)
   magnifier(c, x + 34, cy, 0.67)
-  text(c, search ? '正在搜索物资' : '搜索完成', x + 57, cy, 20, '#fffaf1', 'left')
+  text(c, search ? '正在搜索物资' : '搜索完成', x + 57, cy, 20, search ? paper : ink, 'left')
   const countLabel = search?.order.length === contents.length ? '共' : '剩余'
-  text(c, `${countLabel} ${contents.length} 件`, right - 21, cy, 17, '#fffaf1', 'right')
+  text(c, `${countLabel} ${contents.length} 件`, right - 21, cy, 17, search ? paper : ink, 'right')
 
   lootBoard(ui, app, grid, grid.loot)
   const footer = y + panelHeight - 40
@@ -355,7 +357,7 @@ function details(ui: UI, app: Session, grid: Grid, item: Item) {
   const { w, h } = dimensions(item.kind, app.rotated)
   const grade = rarity(item.kind)
   const info = items[item.kind]
-  box(c, x, y, statusWidth, 207, 15, '#392735', accents[grade], 1.8)
+  inkBox(c, x, y, statusWidth, 207, 8, '#3b2621', accents[grade], 2.2)
   itemIcon(c, item.kind, x + 48, y + 52, 1.45)
   if (!packed) ui.zone(x + 8, y + 12, 80, 80, (id, px, py) => startDrag(app, item, id, px, py))
   text(c, info.name, x + 90, y + 35, 20, accents[grade], 'left')
@@ -423,7 +425,7 @@ function pocket(ui: UI, app: Session, grid: Grid) {
   const load = slots(run.pocket)
   const heavy = load >= rules.heavyFromSlots
   const penalty = Math.round((1 - rules.heavySpeedFactor) * 100)
-  box(c, x, y, packWidth, panelHeight, 16, gradient(c, y, y + 168, cloth, '#24313c'), trim, 2)
+  inkBox(c, x, y, packWidth, panelHeight, 10, gradient(c, y, y + 168, cloth, '#3a2b26'), ink, 2.8)
   stitches(c, x + 7, y + 7, packWidth - 14, panelHeight - 14, 11, trim + '80')
   pack(c, x + 36, y + 34, 0.92)
   text(c, bagOf(run.bag).name, x + 68, y + 34, 21, paper, 'left')
@@ -449,7 +451,8 @@ function pocket(ui: UI, app: Session, grid: Grid) {
 export function bag(ui: UI, app: Session, screen: Screen) {
   const grid = layout(app, screen)
   ui.clear()
-  box(ui.c, 0, 0, screen.width, screen.height, 0, '#1d1223e8')
+  paperBackdrop(ui.c, 0, 0, screen.width, screen.height, 'blush')
+  box(ui.c, 0, 0, screen.width, screen.height, 0, 'rgba(34,20,18,0.68)')
   ui.zone(0, 0, screen.width, screen.height, () => app.selectItem())
   ui.scaled(grid.zoom, () => {
     const item = app.bagSelection

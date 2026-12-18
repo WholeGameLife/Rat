@@ -33,6 +33,8 @@ const options = {
 }
 
 await mkdir(outdir, { recursive: true })
+await mkdir(`${outdir}/assets`, { recursive: true })
+await copyFile('assets/landmarks.png', `${outdir}/assets/landmarks.png`)
 if (web) {
   await copyFile('scripts/index.html', `${outdir}/index.html`)
   const server = await context(options)

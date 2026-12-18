@@ -78,6 +78,25 @@ export function floorOf(map: Level) {
   return floor
 }
 const solid = floorOf(house)
+
+// A saved step can be between two cell centres. Preserve it only when the
+// whole step is still walkable after a map edit. Only migrations use this scan.
+export function restorePosition([x, y]: Vec, spawn: Point, terrain = solid): Vec {
+  if (!Number.isFinite(x + y)) return center(spawn)
+  if (!blocked(Math.floor(x), Math.floor(y), terrain) && !blocked(Math.ceil(x), Math.ceil(y), terrain)) return [x, y]
+  let nearest = center(spawn)
+  let best = Infinity
+  for (let row = 1; row < terrain.height - 1; row++) {
+    for (let col = 1; col < terrain.width - 1; col++) {
+      const d = (row - y) ** 2 + (col - x) ** 2
+      if (d >= best || blocked(col, row, terrain)) continue
+      best = d
+      nearest = [col, row]
+    }
+  }
+  return nearest
+}
+
 export const floorFor = (run: Run) => floorOf(levelOf(run))
 export const passages = solid.passages
 export const passagesFor = (run: Run) => floorFor(run).passages

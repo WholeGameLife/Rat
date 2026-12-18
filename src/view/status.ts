@@ -3,7 +3,7 @@ import { hz, rules, unit } from '../core/config'
 import type { Run } from '../core/model'
 import { footstepSignal } from '../core/sensors'
 import { remaining } from '../core/sim'
-import { box, gold, ink, itemIcon, oval, paper, paw, shape, stroke, text, type Ctx } from './paint'
+import { box, gold, ink, inkBox, itemIcon, mapIcon, oval, palette, paper, paw, shape, stroke, text, type Ctx } from './paint'
 import { soundWave } from './signals'
 import type { UI } from './widgets'
 
@@ -14,35 +14,33 @@ export function clock(seconds: number) {
 export function mapButton(ui: UI, app: Session, x: number, y: number) {
   const { c } = ui
   const sec = remaining(app.run)
-  const size = sec <= 10 ? 29 + 5 * (1 - (app.run.frame % hz) / hz) : 28
-  box(c, x - 96, y - 25, 192, 50, 22, '#371d2be8', '#dc995b', 2)
-  text(c, clock(sec), x - 46, y, size, sec <= 30 ? '#ff8762' : paper)
-  stroke(c, '#b57751', 1.5, [x + 2, y - 13], [x + 2, y + 13])
-  shape(c, [
-    [x + 15, y - 10], [x + 24, y - 13], [x + 32, y - 9], [x + 40, y - 12],
-    [x + 40, y + 10], [x + 32, y + 13], [x + 24, y + 9], [x + 15, y + 12],
-  ], gold, ink, 1.5)
-  shape(c, [[x + 24, y - 13], [x + 32, y - 9], [x + 32, y + 13], [x + 24, y + 9]], '#da873b')
-  text(c, '地图', x + 63, y, 17, paper)
+  const size = sec <= 10 ? 23 + 4 * (1 - (app.run.frame % hz) / hz) : 22
+  box(c, x - 79, y - 15, 158, 33, 4, ink)
+  inkBox(c, x - 79, y - 17, 158, 33, 4, paper, ink, 2.5)
+  text(c, clock(sec), x - 40, y, size, sec <= 30 ? palette.terracottaDark : ink)
+  stroke(c, palette.inkSoft, 1.4, [x, y - 11], [x, y + 10])
+  mapIcon(c, x + 19, y, 0.72)
+  text(c, '地图', x + 53, y, 16, ink)
   ui.zone(x - 96, y - 26, 192, 52, id => {
     app.mapOpen = true
     app.mapTouch = { id, start: app.time }
   })
 }
 
-export function vitals(c: Ctx, run: Run, x: number, y: number) {
+export function vitals(c: Ctx, run: Run, x: number, y: number, compact = false) {
+  const width = compact ? 111 : 128
   for (const i of [0, 1]) {
     const n = (i ? run.satiety : run.stamina) / unit
-    const cy = y + i * 30
-    const color = i ? (n <= rules.lowFoodFlashAt ? '#ff8762' : gold) : '#8ce4bc'
-    if (i) itemIcon(c, 'cheese', x + 12, cy, 0.55)
+    const cy = y + i * (compact ? 19 : 30)
+    const color = i ? (n <= rules.lowFoodFlashAt ? palette.scarf : gold) : palette.terracotta
+    if (i) itemIcon(c, 'cheese', x + 12, cy, 0.47)
     else shape(c, [
-      [x + 15, cy - 11], [x + 4, cy + 2], [x + 13, cy + 2],
-      [x + 9, cy + 11], [x + 22, cy - 3], [x + 14, cy - 3],
-    ], color)
-    box(c, x + 31, cy - 7, 128, 14, 7, '#1d101c')
-    if (n > 0) box(c, x + 33, cy - 5, 124 * n / 100, 10, 5, color)
-    text(c, String(Math.ceil(n)), x + 198, cy, 16, paper, 'right')
+      [x + 15, cy - 10], [x + 5, cy + 1], [x + 12, cy + 1],
+      [x + 9, cy + 10], [x + 21, cy - 2], [x + 14, cy - 2],
+    ], gold, ink, 1.5)
+    inkBox(c, x + 29, cy - 5, width, 10, 1, ink, ink, 1.5)
+    if (n > 0) box(c, x + 30, cy - 4, (width - 2) * n / 100, 8, 1, color)
+    text(c, String(Math.ceil(n)), x + width + 36, cy, 15, compact ? ink : paper, 'left')
   }
 }
 

@@ -1,11 +1,12 @@
 import { hz } from '../core/config'
 import type { Run } from '../core/model'
-import { known } from '../core/perception'
+import { canSee, known } from '../core/perception'
 import { scentLifetime } from '../core/sensors'
-import { box, ink, local, oval, shape, stroke, type Ctx } from './paint'
+import type { RoomView } from './perspective'
+import { box, ink, local, oval, palette, shape, stroke, type Ctx } from './paint'
 
-const mint = '#86ffdc'
-const deep = '#155354'
+const mint = palette.tealLight
+const deep = '#2b595f'
 
 export function scentPrint(c: Ctx, x: number, y: number, angle: number, side: number, age: number) {
   local(c, x, y, 1, angle)
@@ -23,17 +24,21 @@ export function scentPrint(c: Ctx, x: number, y: number, angle: number, side: nu
   oval(c, x + 5, y - 17 - rise, 2.2, 2.2, mint, deep, 1)
 }
 
-export function drawScent(c: Ctx, run: Run, tile: number) {
+export function drawScent(c: Ctx, run: Run, view?: RoomView) {
   const lifetime = scentLifetime(run)
   c.save()
   for (const mark of run.scentTrail) {
     if (!known(run, mark.pos)) continue
     const age = run.frame - mark.frame
     if (age >= lifetime) continue
-    c.globalAlpha = 1 - age / lifetime
+    c.globalAlpha = (1 - age / lifetime) * (!view || canSee(run, mark.pos) ? 1 : 0.28)
     const [x, y] = mark.pos
-    if (tile === 1) oval(c, x, y, 0.41, 0.41, mint, deep, 0.13)
-    else scentPrint(c, x * tile, y * tile, Math.atan2(mark.facing[1], mark.facing[0]), mark.left ? -1 : 1, age / hz)
+    if (!view) oval(c, x, y, 0.41, 0.41, mint, deep, 0.13)
+    else if (view.contains(mark.pos)) {
+      const [px, py] = view.project(x, y)
+      const [tx, ty] = view.project(x + mark.facing[0], y + mark.facing[1])
+      scentPrint(c, px, py, Math.atan2(ty - py, tx - px), mark.left ? -1 : 1, age / hz)
+    }
   }
   c.restore()
 }
@@ -42,7 +47,7 @@ export function drawScent(c: Ctx, run: Run, tile: number) {
 export function soundWave(c: Ctx, x: number, y: number, angle: number, strength: number, beat: number, scale = 1) {
   local(c, x, y, scale, angle)
   const radius = 89 + beat * 4
-  const color = strength > 0.55 ? '#ff785e' : '#ffbc67'
+  const color = strength > 0.55 ? palette.terracotta : palette.gold
   const heights = [1, 0.58, 0.24, 0.75, 0.4, 0.26, 0.46, 0.17]
   for (let i = -7; i <= 7; i++) {
     const h = 1.7 + heights[Math.abs(i)] * (6 + strength * 7 + beat * 6)

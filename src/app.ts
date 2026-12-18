@@ -1,7 +1,8 @@
-import { has, items, rules, sensors, type Item, type ItemId, type Start } from './core/config'
-import { mouseTerrain, within } from './core/grid'
+import { has, items, rules, sensors, type Item, type ItemId, type Site, type Start, type Vec } from './core/config'
+import { center, mouseTerrain, path, same, within } from './core/grid'
 import { levelOf, type MapId } from './core/level'
 import { chased, type Command, type Events, type PocketCommand, type Profile, type Run, type Target } from './core/model'
+import { canSee } from './core/perception'
 import { bagOf, dimensions, firstFit, fits, insideBag, overlaps, type BagId, type Placement } from './core/pocket'
 import { buy, buyCard, depart, equipBag, equipSensor, fresh, sell, settle, trial } from './core/profile'
 import { sensorNames, type SensorSlot } from './core/sensors'
@@ -9,7 +10,7 @@ import { blockedExit, editPocket, foundLoot, nearby, nearPassage, tick } from '.
 import { Store } from './platform/store'
 import type { Ripple } from './view/world'
 
-export type Panel = 'home' | 'maps' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
+export type Panel = 'home' | 'maps' | 'routes' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
 type Prompt = { message: string; ok: string; confirm: () => void }
 export type Stick = { id: number; x: number; y: number; dx: number; dy: number }
 export type BagDrag = {
@@ -34,7 +35,13 @@ export class Session {
   drag?: BagDrag
   lastItemTap?: { id: string; time: number }
   focus?: string
-  mapOpen = false
+  private approach?: { site: Site; cells: Vec[] }
+  private showingMap = false
+  get mapOpen() { return this.showingMap }
+  set mapOpen(value: boolean) {
+    if (value) this.cancelApproach()
+    this.showingMap = value
+  }
   mapTouch?: { id: number; start: number }
   sprintTouch?: number
   exitTouch?: number
@@ -92,6 +99,7 @@ export class Session {
     return this.profile.run!
   }
   get target(): Target | undefined {
+    if (this.approach) return
     const list = nearby(this.run)
     return list.find(target => target.id === this.focus) ?? list[0]
   }
@@ -114,6 +122,7 @@ export class Session {
   }
 
   ask(message: string, ok: string, confirm: () => void) {
+    this.cancelApproach()
     this.prompt = { message, ok, confirm }
   }
 
@@ -237,6 +246,7 @@ export class Session {
     this.keys.clear()
     this.sprint = this.mapOpen = false
     this.commands = []
+    this.approach = undefined
     this.focus = undefined
     this.prompt = undefined
     if (this.profile.run) delete this.run.action
@@ -248,6 +258,7 @@ export class Session {
     if (this.run.action && this.run.action.type !== 'search') return
     // Finishing the last search slot must not reset an in-progress drag or rotation.
     if (this.panel === 'bag' && this.site === site) return
+    this.cancelApproach()
     this.panel = 'bag'
     this.site = site
     this.lootPage = 0
@@ -300,9 +311,32 @@ export class Session {
     return true
   }
 
+  private cancelApproach() {
+    if (!this.approach) return
+    this.approach = undefined
+    this.focus = undefined
+  }
+
+  pointToSite(id: string) {
+    if (!this.active || this.panel !== 'run' || this.prompt || this.mapOpen || this.run.action || chased(this.run)) return
+    const run = this.run
+    const site = levelOf(run).sites.find(s => s.id === id)
+    if (!site || !run.containers[id] || !canSee(run, site.at)) return
+    this.cancelApproach()
+    if (nearby(run).some(t => t.type === 'search' && t.id === id)) {
+      this.focus = id
+      return this.interact()
+    }
+    const cells = path(run.pos, site.at, run.explored, mouseTerrain(run))
+    if (!cells.length) return this.notify('这里走不过去')
+    this.focus = id
+    this.approach = { site, cells }
+  }
+
   interact() {
     if (this.panel !== 'run' || this.mapOpen || this.run.action) return
     const target = this.target
+    this.cancelApproach()
     if (!target) return this.notify('请靠近搜点、标记物、时钟、门卡或洞口')
     const { id, type } = target
     if (type === 'pickup') {
@@ -320,6 +354,7 @@ export class Session {
 
   tunnel(type: 'gnaw' | 'burrow') {
     if (this.panel !== 'run' || this.run.action || this.mapOpen) return
+    this.cancelApproach()
     const near = nearPassage(this.run)
     if (!near || (type === 'burrow' ? !near.canHide : near.open)) return
     if (type === 'gnaw' && chased(this.run)) return this.notify('先甩掉追兵再咬！')
@@ -363,11 +398,24 @@ export class Session {
     if (!this.active) return
     const down = (a: string, b: string) => Number(this.keys.has(a) || this.keys.has(b))
     const factor = down('ControlLeft', 'ControlRight') ? 0.3 : 1
-    const x = this.stick?.dx ?? (down('ArrowRight', 'KeyD') - down('ArrowLeft', 'KeyA')) * factor
-    const y = this.stick?.dy ?? (down('ArrowDown', 'KeyS') - down('ArrowUp', 'KeyW')) * factor
+    let x = this.stick?.dx ?? (down('ArrowRight', 'KeyD') - down('ArrowLeft', 'KeyA')) * factor
+    let y = this.stick?.dy ?? (down('ArrowDown', 'KeyS') - down('ArrowUp', 'KeyW')) * factor
     const sprint = this.sprint || !!down('ShiftLeft', 'ShiftRight')
     const command = this.commands.shift()
     const run = this.run
+    if (this.approach) {
+      const { site, cells } = this.approach
+      const here = center(run.pos)
+      // move() spends the first part of a turn aligning with the nearest grid centre.
+      if (same(here, cells[0])) cells.shift()
+      if (this.stick || x || y || sprint || command || this.panel !== 'run' || this.prompt || this.mapOpen ||
+          run.action || chased(run) || !cells.length || !run.containers[site.id] || !canSee(run, site.at)) {
+        this.cancelApproach()
+      } else {
+        x = cells[0][0] - here[0]
+        y = cells[0][1] - here[1]
+      }
+    }
     if (__DEBUG__ && command) console.info('动作', run.version, run.id, run.seed, run.frame + 1, command)
     const events = tick(run, { x, y, sprint, command })
     if (events.outcome) {
@@ -381,10 +429,15 @@ export class Session {
     if (events.close) {
       if (this.panel === 'bag') this.closeBag()
       this.prompt = undefined
-      this.focus = undefined
+      if (!this.approach) this.focus = undefined
       if (chased(run)) this.mapOpen = false
     } else if (events.open) {
       this.toggleBag(events.open)
+    }
+    if (this.approach) {
+      const { site } = this.approach
+      if (run.gait === 'idle' || chased(run) || !canSee(run, site.at)) this.cancelApproach()
+      else if (nearby(run).some(t => t.type === 'search' && t.id === site.id)) this.approach = undefined
     }
     if (events.revealed) this.lastFind = { id: events.revealed, time: this.time }
     if (events.notice) this.notify(events.notice)

@@ -1,22 +1,24 @@
 import { Session } from './app'
 import { hz, rules, scenarios } from './core/config'
-import { distance } from './core/grid'
 import { levelOf } from './core/level'
-import { canSee } from './core/perception'
 import { createHost } from './platform/host'
 import { Store } from './platform/store'
 import { drawDen } from './view/den'
 import { home, homePanel, receipt } from './view/home'
 import { fullMap, hud } from './view/hud'
-import { box, dark, ink, paper, text } from './view/paint'
+import { box, dark, ink, paper, printGrain, text } from './view/paint'
+import { loadPrints } from './view/prints'
 import { bag, dragItem, endDrag } from './view/search'
 import { UI } from './view/widgets'
-import { camera, drawWorld, tile } from './view/world'
+import { drawWorld } from './view/world'
+import { RoomCamera, RoomView } from './view/perspective'
 
 const host = createHost()
 let screen = host.resize()
 const c = host.canvas.getContext('2d')!
 const ui = new UI(c)
+const camera = new RoomCamera()
+loadPrints()
 const app = new Session(new Store(host.storage))
 if (__WEB__ && __DEBUG__ && !app.error) {
   const scene = new URLSearchParams(location.search).get('scene')
@@ -66,10 +68,20 @@ function draw() {
   ui.menuBottom = menuBottom
   ui.clear()
   if (app.profile.run) {
-    drawWorld(c, app.run, width, height, edge, app.time, app.ripples)
+    let view: RoomView | undefined
+    if (app.panel !== 'bag' || app.mapOpen) {
+      const focus = camera.focus(app.run, width, height, edge, app.time)
+      view = new RoomView(app.run, width, height, edge, focus)
+      const hits = drawWorld(c, app.run, view, app.time, app.ripples, app.focus)
+      // UI.hit checks the last painted zone first. Furniture sits underneath
+      // the labels, joystick and HUD, even when the camera moves.
+      for (const hit of hits) {
+        ui.zone(hit.x, hit.y, hit.w, hit.h, () => app.pointToSite(hit.id))
+      }
+    }
     if (!app.mapOpen) {
       if (app.panel === 'bag') bag(ui, app, screen)
-      else hud(ui, app, screen)
+      else hud(ui, app, screen, view)
     }
     ui.offset(left, top)
     if (app.panel === 'pause') {
@@ -122,6 +134,7 @@ function draw() {
     })
   }
   ui.offset(0, 0)
+  printGrain(c, width, height)
 }
 
 function render(now = Date.now()) {
@@ -158,10 +171,6 @@ host.listen({
       app.stick = { id, x, y, dx: 0, dy: 0 }
       return
     }
-    const [ox, oy] = camera(app.run.pos, screen.width, screen.height, screen.edge, app.run)
-    const pos = [(x - ox) / tile, (y - oy) / tile]
-    const marker = levelOf(app.run).sites.find(s => distance(pos, s.at) < 1.25 && canSee(app.run, s.at))
-    if (marker) app.focus = marker.id
   },
   move(id, px, py) {
     if (app.drag?.id === id) return dragItem(app.drag, px / screen.scale, py / screen.scale)
@@ -215,6 +224,7 @@ host.listen({
       if (app.mapOpen) app.mapOpen = false
       else if (app.panel === 'bag') app.closeBag()
       else if (app.panel === 'pause') app.resume()
+      else if (app.panel === 'routes') app.panel = 'maps'
       else if (app.active) app.pause()
       else app.home()
       return

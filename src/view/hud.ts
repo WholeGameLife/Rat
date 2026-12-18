@@ -15,10 +15,15 @@ import {
   dark,
   gold,
   gradient,
+  hatch,
   ink,
+  inkBox,
+  itemIcon,
   local,
+  magnifierIcon,
   oval,
   pack,
+  palette,
   paper,
   paw,
   shape,
@@ -33,11 +38,12 @@ import { clock, mapButton, soundDial, vitals } from './status'
 import { teeth } from './scenery'
 import { drawScent, soundWave } from './signals'
 import { drawMapDoors, roomLabel } from './wayfinding'
-import { camera, clamp, tile } from './world'
+import { clamp, RoomView, tile } from './perspective'
+import { portrait } from './mouse'
 
-const glass = '#371d2be8'
-const mint = '#8ce4bc'
-const red = '#ff8762'
+const glass = '#34211ef2'
+const mint = palette.tealLight
+const red = palette.terracottaDark
 
 function returnHint(run: Run, exit: Exit) {
   if (!known(run, exit.at)) return '未发现'
@@ -49,21 +55,37 @@ function status(ui: UI, app: Session, screen: Screen) {
   const { c } = ui
   const { run } = app
   const { width, edge, menuBottom } = screen
-  const x = edge + 18
+  const x = edge + 16
   const sec = remaining(run)
-  box(c, x, 14, 224, 72, 19, glass, '#bb7451', 2.4)
-  vitals(c, run, x + 12, 35)
-  ui.zone(x, 14, 224, 72, () => app.toggleBag())
   const map = levelOf(run)
   const room = roomAt(run.pos, map)
-  box(c, x, 93, 224, 29, 12, glass)
-  text(c, room ? `${map.name} · ${room.name}` : map.name, x + 112, 108, 16, paper)
-  mapButton(ui, app, width / 2, 40)
-  const pauseX = width - edge - 46
-  const pauseY = Math.max(menuBottom + 21, 40)
-  oval(c, pauseX, pauseY, 22, 22, glass, '#e5a455', 2)
-  for (const d of [-5, 5]) box(c, pauseX + d - 2.5, pauseY - 9, 5, 18, 2, paper)
-  ui.zone(pauseX - 26, pauseY - 26, 52, 52, () => app.pause())
+  const bag = () => app.toggleBag()
+  ui.topBar(0, 0, width, 52)
+  portrait(c, x + 20, 26, 40)
+  vitals(c, run, x + 45, 17, true)
+  ui.zone(x, 1, 224, 51, bag)
+  inkBox(c, edge - 4, 63, 209, 29, 4, paper, ink, 2.4)
+  text(c, room ? map.name + '  ·  ' + room.name : map.name, edge + 103, 78, 16, ink, 'center', '', 0, 182)
+  mapButton(ui, app, width / 2, 26)
+
+  // Keep the pocket and pause controls clear of WeChat's native menu capsule.
+  const pauseX = width - edge - 38
+  const pauseY = Math.max(menuBottom + 22, 26)
+  const slotsRight = pauseX - (menuBottom ? 157 : 81)
+  const visible = clamp(Math.floor((slotsRight - width / 2 - 98) / 38), 0, 4)
+  for (let i = 0; i < visible; i++) {
+    const cx = slotsRight - (visible - i - 0.5) * 38
+    const item = run.pocket[i]
+    inkBox(c, cx - 15, 11, 30, 30, 4, item ? paper : palette.terracottaDark, ink, 2.2)
+    if (item) itemIcon(c, item.kind, cx, 26, 0.61)
+    else hatch(c, cx - 13, 32, 26, 7, 4)
+  }
+  ui.zone(slotsRight - 38 * visible, 3, 38 * visible, 46, bag)
+  ui.button(pauseX - 61, pauseY - 17, 34, 33, '', bag, 'teal')
+  pack(c, pauseX - 44, pauseY, 0.64)
+  ui.button(pauseX - 17, pauseY - 17, 34, 33, '', () => app.pause(), 'teal')
+  for (const d of [-5, 5]) box(c, pauseX + d - 2.5, pauseY - 9, 5, 18, 1, ink)
+  ui.zone(pauseX - 22, pauseY - 23, 47, 48, () => app.pause())
   if (sec <= 60) {
     const times = map.exits.map(e => `${e.id} ${returnHint(run, e)}`)
     box(c, width / 2 - 175, 74, 350, 31, 14, glass)
@@ -71,26 +93,27 @@ function status(ui: UI, app: Session, screen: Screen) {
   }
 }
 
-function cue(ui: UI, app: Session, screen: Screen) {
+function cue(ui: UI, app: Session, screen: Screen, activeView?: RoomView) {
   const { c } = ui
   const { run } = app
   const { width, height, edge } = screen
   const signal = footstepSignal(run)
   const compact = signal && signal.steps < 3 && canSee(run, signal.pos)
-  if (signal && compact) soundDial(c, signal, width / 2 - 137, 40)
-  const [ox, oy] = camera(run.pos, width, height, edge, run)
-  const x = ox + run.pos[0] * tile
-  const y = oy + run.pos[1] * tile
+  if (signal && compact) soundDial(c, signal, width / 2 - 128, 29)
+  const view = activeView ?? new RoomView(run, width, height, edge)
+  const { footX: x, footY: y } = view
   const exposure = Math.max(...watchers(run).map(o => o.exposure)) / (unit * owner.exposureMax)
   guardProgress(c, run.mission, width / 2, height - 55)
   if (exposure) {
-    oval(c, x, y - 40, 19, 4 + exposure * 10, paper, ink, 2.5)
-    oval(c, x, y - 40, 4 + exposure * 5, 2 + exposure * 8, '#ba3935')
-    oval(c, x, y - 40, 3, 2 + exposure * 3, ink)
+    const eyeY = Math.max(70, y - 116)
+    oval(c, x, eyeY, 19, 4 + exposure * 10, paper, ink, 2.5)
+    oval(c, x, eyeY, 4 + exposure * 5, 2 + exposure * 8, '#ba3935')
+    oval(c, x, eyeY, 3, 2 + exposure * 3, ink)
   }
   if (signal && !compact) {
     const scale = clamp((signal.steps * tile - 60) / 128, 0.65, 1)
-    soundWave(c, x, y, signal.angle, signal.strength, signal.beat, scale)
+    const [sx, sy] = view.project(signal.pos[0], signal.pos[1])
+    soundWave(c, x, y - 44, Math.atan2(sy - y, sx - x), signal.strength, signal.beat, scale)
   }
   const action = run.action
   if (action && action.type !== 'search') {
@@ -99,7 +122,7 @@ function cue(ui: UI, app: Session, screen: Screen) {
     }[action.type]
     const px = clamp(x, edge + 83, width - edge - 83)
     const below = signal ? Math.sin(signal.angle) < 0 : action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
-    const py = below ? y + 53 : y - 105
+    const py = below || y < 228 ? y + 18 : y - 164
     box(c, px - 77, py, 154, 46, 14, glass)
     text(c, `${label}  ${((action.duration - action.elapsed) / hz).toFixed(1)}秒`, px, py + 15, 16, paper)
     box(c, px - 64, py + 29, 128, 8, 4, '#1c1320')
@@ -140,44 +163,48 @@ function controls(ui: UI, app: Session, screen: Screen) {
   const { run } = app
   const { width, height, edge } = screen
   const stick = app.stick
-  const x = stick?.x ?? edge + 112
-  const y = stick?.y ?? height - 111
-  oval(c, x, y, 72, 72, '#30182a57', '#fff3bcaa', 3)
-  oval(c, x, y, 37, 37, '#3a263141', '#ffdaa875', 2)
+  const x = stick?.x ?? edge + 96
+  const y = stick?.y ?? height - 93
+  ui.zone(x - 65, y - 65, 130, 130, (id, px, py) => {
+    if (!app.stick) app.stick = { id, x: px, y: py, dx: 0, dy: 0 }
+  })
+  oval(c, x, y + 3, 63, 63, '#251c17ad')
+  oval(c, x, y, 62, 62, '#ead5b8bd', ink, 2.8)
+  oval(c, x, y, 58, 58, '', palette.inkSoft, 1.2)
+  c.setLineDash?.([2, 4])
+  oval(c, x, y, 40, 40, '', palette.inkSoft, 1.3)
+  c.setLineDash?.([])
   for (let i = 0; i < 4; i++) {
     local(c, x, y, 1, (i * tau) / 4)
-    shape(
-      c,
-      [
-        [50, -8],
-        [61, 0],
-        [50, 8],
-      ],
-      '#fff1bec9'
-    )
+    shape(c, [[44, -6], [53, 0], [44, 6], [46, 0]], ink)
     c.restore()
   }
   const dx = stick?.dx ?? 0
   const dy = stick?.dy ?? 0
   const sx = x + dx * 54
   const sy = y + dy * 54
-  oval(c, sx, sy, 27, 27, '#fff0c7e3', '#633333', 2.5)
-  paw(c, sx, sy, 1.23, '#9f4e35')
+  oval(c, sx, sy + 2, 27, 27, ink)
+  oval(c, sx, sy, 26, 26, palette.teal, ink, 2.5)
+  paw(c, sx, sy, 1.28, ink)
   const right = width - edge
   const bx = right - 84
-  const by = height - 179
+  const by = height - 164
   const heavy = slots(run.pocket) >= rules.heavyFromSlots
-  box(c, bx - 65, by - 26, 134, 52, 19, glass, heavy ? red : '#eaa957', 2.6)
-  pack(c, bx - 43, by, 0.85)
-  text(c, '背包', bx + 19, by - 9, 18, paper)
-  text(c, `${usedCells(run.pocket)}/${cellCount(run.bag)} 格${heavy ? ' · 减速' : ''}`, bx + 19, by + 12, 15, heavy ? red : mint)
+  inkBox(c, bx - 53, by - 18, 106, 37, 5, paper, ink, 2.6)
+  pack(c, bx - 31, by, 0.62)
+  text(c, usedCells(run.pocket) + ' / ' + cellCount(run.bag), bx + 15, by + 1, 17, heavy ? red : ink)
+  if (heavy) {
+    inkBox(c, bx - 40, by - 42, 80, 23, 3, red, ink, 2)
+    text(c, '负重减速', bx, by - 30, 14, paper)
+  }
   ui.zone(bx - 65, by - 26, 134, 52, () => app.toggleBag())
-  const cy = height - 87
-  oval(c, bx, cy + 4, 53, 53, '#863831', ink, 3.5)
-  oval(c, bx, cy, 53, 53, gradient(c, cy - 53, cy + 53, app.sprint ? '#feb66a' : '#ffdd61', '#ee7a2c'), ink, 3)
-  oval(c, bx, cy, 47, 47, '', '#fff3ad', 2)
-  paw(c, bx, cy - 13, 1.1, '#77321c')
-  text(c, '冲刺', bx, cy + 17, 20, ink)
+  const cy = height - 78
+  oval(c, bx, cy + 4, 51, 51, palette.terracottaDark, ink, 3)
+  const fill = app.sprint ? palette.burgundy : gradient(c, cy - 50, cy + 50, palette.terracottaLight, palette.terracotta)
+  oval(c, bx, cy, 51, 51, fill, ink, 3)
+  oval(c, bx, cy, 46, 46, '', ink, 1.4)
+  paw(c, bx, cy - 15, 1.24, paper)
+  text(c, '冲刺', bx, cy + 17, 20, paper)
   ui.zone(bx - 55, cy - 54, 110, 110, id => {
     app.sprint = true
     app.sprintTouch = id
@@ -204,9 +231,10 @@ function controls(ui: UI, app: Session, screen: Screen) {
       ui.button(left, cy - 24, 161, 52, '查看物品', press, 'plain')
     } else {
       const noise = poolOf(s).noise + alertness(run).hearing
-      ui.button(left, cy - 30, 161, 66, '', press, 'green')
-      text(c, boxState.search?.done ? '继续搜索' : '搜索', left + 80, cy - 8, 21, ink)
-      text(c, `声距 ${noise} 步`, left + 80, cy + 16, 15, ink)
+      ui.button(left, cy - 28, 161, 58, '', press, 'teal')
+      magnifierIcon(c, left + 31, cy, 1.06)
+      text(c, boxState.search?.done ? '继续搜索' : '搜索', left + 97, cy - 9, 21, ink)
+      text(c, `声距 ${noise} 步`, left + 97, cy + 13, 15, ink)
     }
   } else if (target.type === 'unlock') {
     const gate = map.gates.find(g => g.id === target.id)!
@@ -227,9 +255,9 @@ function controls(ui: UI, app: Session, screen: Screen) {
   }
 }
 
-export function hud(ui: UI, app: Session, screen: Screen) {
+export function hud(ui: UI, app: Session, screen: Screen, view?: RoomView) {
   status(ui, app, screen)
-  cue(ui, app, screen)
+  cue(ui, app, screen, view)
   controls(ui, app, screen)
 }
 
@@ -250,19 +278,21 @@ export function fullMap(ui: UI, app: Session) {
     c.fillStyle = fill
     c.fillRect(x - 0.5, y - 0.5, r - x + 1, b - y + 1)
   }
-  rect(map.bounds, '#714337')
-  const colors = map.id === 'metro' ? ['#597e8a', '#458779', '#726780', '#977b65'] : ['#d69456', '#be7149', '#b88767', '#6fa79b']
+  rect(map.bounds, palette.walnutDark)
+  const colors = map.id === 'metro'
+    ? [palette.tealDark, '#52766f', '#73625a', '#927057']
+    : [palette.terracottaLight, '#b9674d', '#b48164', '#6d9885']
   for (const [i, area] of Object.values(map.rooms).entries()) rect(area.rect, colors[i % colors.length])
   for (const [x, y, w, h] of map.walls) rect([x, y, w, h], dark)
-  for (const cover of map.cover) rect(cover.rect, '#512e33')
-  for (const s of map.sites) if (s.solid) rect(s.solid, '#663f36')
-  drawFog(c, run, 1)
-  drawScent(c, run, 1)
+  for (const cover of map.cover) rect(cover.rect, palette.walnutDark)
+  for (const s of map.sites) if (s.solid) rect(s.solid, palette.walnut)
+  drawFog(c, run)
+  drawScent(c, run)
   c.setLineDash?.([1, 1])
   for (const area of Object.values(map.rooms)) {
     const [l, t, r, b] = area.rect
     const current = room === area
-    box(c, l, t, r - l, b - t, 1, '', current ? '#90e9c3' : '#ffe2a666', 1 / scale)
+    box(c, l, t, r - l, b - t, 1, '', current ? palette.tealLight : '#f1d7b766', 1 / scale)
   }
   c.setLineDash?.([])
   drawMapDoors(c, map, scale)
@@ -302,13 +332,13 @@ export function fullMap(ui: UI, app: Session) {
     text(c, area.name, x, y, 14 / scale, room === area ? mint : '#ffe3bc', 'center', '#19192e', 4 / scale)
   }
   for (const e of map.exits) {
-    const color = known(run, e.at) ? '#92ffbd' : '#d6c9b4'
+    const color = known(run, e.at) ? palette.tealLight : palette.creamWarm
     oval(c, e.at[0], e.at[1], 10 / scale, 10 / scale, color, ink, 1.5 / scale)
     text(c, e.id, e.at[0], e.at[1], 15 / scale, ink)
   }
   for (const gate of map.gates) {
     const [x, y] = gateCell(gate)
-    const tint = run.openGates.includes(gate.id) ? mint : run.cards.includes(gate.id) ? '#8edaff' : '#ffb174'
+    const tint = run.openGates.includes(gate.id) ? mint : run.cards.includes(gate.id) ? palette.tealLight : gold
     local(c, x, y, 1 / scale)
     box(c, -15, -10, 30, 20, 5, tint, ink, 1.6)
     text(c, gate.id, 0, 0, 14, ink)
@@ -342,7 +372,7 @@ export function fullMap(ui: UI, app: Session) {
     text(c, `${e.id}  ${e.name}`, 610, y, 17, ink, 'left')
     text(c, returnHint(run, e), 864, y, 17, '#9d4827', 'right')
   }
-  text(c, '米白短条为门洞，按已探路线估时', 738, 353, 15, '#77402e')
+  text(c, '米白短条为门洞，按已探路线估时', 738, 353, 15, palette.inkSoft)
   stroke(c, '#ca8756', 1.5, [609, 369], [868, 369])
   oval(c, 618, 390, 7, 7, '#48e8d1', ink, 2)
   text(c, '你', 641, 390, 16, ink)

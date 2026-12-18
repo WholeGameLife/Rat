@@ -1,5 +1,5 @@
 import { map, owner, type Vec } from './config'
-import { blocked, center, emptyExploration, exploredCell, index, mouseTerrain, same, type Terrain } from './grid'
+import { center, emptyExploration, exploredCell, index, mouseTerrain, restorePosition, same, type Terrain } from './grid'
 import type { Run } from './model'
 import { explore, restoreTrail } from './perception'
 
@@ -27,20 +27,7 @@ const vertical = axis(56, { 12: 3, 16: 2, 31: 1, 34: 1, 37: 1, 38: 1, 54: 1 })
 function relocate(pos: Vec, terrain?: Terrain): Vec {
   const x = horizontal.translate(pos[0])
   const y = vertical.translate(pos[1])
-  if (!Number.isFinite(x + y)) return center(map.spawn)
-  if (!blocked(Math.floor(x), Math.floor(y), terrain) && !blocked(Math.ceil(x), Math.ceil(y), terrain)) return [x, y]
-  const [left, top, right, bottom] = map.bounds
-  let nearest = center(map.spawn)
-  let best = Infinity
-  for (let row = top + 1; row < bottom; row++) {
-    for (let col = left + 1; col < right; col++) {
-      const d = (row - y) ** 2 + (col - x) ** 2
-      if (d >= best || blocked(col, row, terrain)) continue
-      best = d
-      nearest = [col, row]
-    }
-  }
-  return nearest
+  return restorePosition([x, y], map.spawn, terrain)
 }
 
 export function migrateHouse(run: Run) {

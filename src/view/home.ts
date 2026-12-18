@@ -17,18 +17,24 @@ import { levelOf } from '../core/level'
 import { bagOf, bags, cellCount, dimensions, usedCells } from '../core/pocket'
 import { departureBoard } from './departure'
 import { gearPanel, gearSlots } from './gear'
+import { portrait } from './mouse'
 import {
   box,
   coin,
   fabrics,
+  flourish,
   gold,
   gradient,
+  hatch,
   ink,
+  inkBox,
   itemIcon,
   local,
   oval,
   pack,
+  palette,
   paper,
+  paperBackdrop,
   paw,
   spark,
   stroke,
@@ -57,9 +63,9 @@ function upgradeIcon(c: Ctx, x: number, y: number) {
 }
 
 export function coins(c: Ctx, amount: number, x: number, y: number) {
-  box(c, x + 2, y - 16, 108, 32, 16, '#361f2bd9', '#bd7745', 2)
-  coin(c, x + 11, y, 18)
-  text(c, `${amount}`, x + 64, y, 20, gold)
+  inkBox(c, x, y - 16, 114, 32, 6, palette.cream, ink, 2.3)
+  coin(c, x + 19, y, 13)
+  text(c, `${amount}`, x + 70, y, 20, ink)
 }
 
 const weightHint = `总重量达到 ${rules.heavyFromSlots} 时，移速降低 ${Math.round((1 - rules.heavySpeedFactor) * 100)}%`
@@ -73,7 +79,8 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
   const { c } = ui
   const p = app.profile
   const preview = __DEBUG__ && app.start !== 'normal'
-  coins(c, p.coins, edge, 34)
+  portrait(c, edge + 20, 32, 38)
+  coins(c, p.coins, edge + 48, 32)
   const right = 960 - edge
   ui.button(
     right - 42,
@@ -84,7 +91,7 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
     () => {
       app.panel = 'guide'
     },
-    'plain',
+    'teal',
     26
   )
   if (__DEBUG__) {
@@ -98,7 +105,7 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
         if (preview) app.leaveTrial()
         else app.panel = 'debug'
       },
-      'green',
+      'teal',
       17
     )
   }
@@ -106,15 +113,25 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
   const x = 245
   const y = 303 + Math.sin(app.time * 2.8) * 1.5
   const w = 245
-  box(c, x - w / 2 - 3, y - 33, w + 6, 78, 36, '#4b2026a3')
-  box(c, x - w / 2, y - 31, w, 71, 34, '#cb5316', ink, 4)
-  box(c, x - w / 2, y - 33, w, 66, 33, gradient(c, y - 34, y + 32, '#ffeb79', '#ffc934', '#ff9f1d'), ink, 4)
-  box(c, x - w / 2 + 5, y - 28, w - 10, 55, 29, '', '#fff7a0', 2.5)
-  stroke(c, '#fff9c3', 4, [x - w / 2 + 19, y - 14], [x - w / 2 + 22, y - 20, x - w / 2 + 30, y - 21])
-  paw(c, x - (preview ? 78 : 67), y, 1.06, '#9f451c')
-  text(c, label, x + 1, y, 32, '#6f2919', 'center', '#ffed92', 3, 120)
-  stroke(c, '#923619', 5, [x + 70, y - 8], [x + 79, y], [x + 70, y + 8])
-  spark(c, x + w / 2 - 7, y - 24, 9)
+  box(c, x - w / 2 + 3, y - 27, w, 68, 12, 'rgba(31,23,21,0.34)')
+  box(c, x - w / 2, y - 28, w, 68, 12, palette.terracottaDark, ink, 3.4)
+  inkBox(
+    c,
+    x - w / 2,
+    y - 33,
+    w,
+    66,
+    12,
+    gradient(c, y - 33, y + 33, palette.terracottaLight, palette.terracotta),
+    ink,
+    3.4
+  )
+  hatch(c, x - w / 2 + 6, y + 18, w - 12, 12, 6, 'rgba(31,23,21,0.16)', -0.5)
+  box(c, x - w / 2 + 5, y - 28, w - 10, 56, 8, '', 'rgba(245,235,216,0.52)', 1.8)
+  paw(c, x - (preview ? 78 : 67), y, 1.04, palette.cream)
+  text(c, label, x + 2, y, 32, palette.cream, 'center', ink, 4, 120)
+  stroke(c, palette.cream, 4.2, [x + 69, y - 8], [x + 78, y], [x + 69, y + 8])
+  spark(c, x + w / 2 - 12, y - 22, 7, palette.gold)
   const choose = () => {
     if (preview) return app.launch(app.start, app.carry)
     app.toast = ''
@@ -122,20 +139,21 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
   }
   ui.zone(x - w / 2, y - 33, w, 71, choose)
   if (app.carry)
-    text(c, `带入${items[app.carry].name}  ·  ${itemSize(app.carry)}`, x, 420, 16, paper, 'center', ink, 4)
+    text(c, `带入${items[app.carry].name}  ·  ${itemSize(app.carry)}`, x, 420, 16, palette.cream, 'center', ink, 4)
   if (!preview) {
-    box(c, x - 125, 357, 250, 40, 18, '#43232eea', '#d78e54', 2)
-    text(c, levelOf(p).name, x - 52, 377, 18, paper)
-    stroke(c, '#b57751', 1.5, [x + 7, 368], [x + 7, 386])
-    text(c, '选图与购卡', x + 65, 377, 17, gold)
+    inkBox(c, x - 125, 357, 250, 40, 7, palette.cream, ink, 2.6)
+    text(c, levelOf(p).name, x - 52, 377, 18, ink)
+    stroke(c, 'rgba(31,23,21,0.35)', 1.5, [x + 7, 366], [x + 7, 388])
+    text(c, '选图与购卡', x + 65, 377, 17, palette.terracottaDark)
     ui.zone(x - 126, 350, 252, 55, choose)
     gearSlots(ui, app, right, top)
     for (const [i, name] of ['仓库', '图鉴', '升级'].entries()) {
       const a = 118 + i * 127
-      box(c, a - 54, 464, 108, 44, 20, '#49252ce6', '#cd824a', 2.5)
+      box(c, a - 52, 468, 108, 44, 8, 'rgba(31,23,21,0.32)')
+      inkBox(c, a - 54, 464, 108, 44, 8, palette.cream, ink, 2.6)
       const icon = [crate, book, upgradeIcon][i]
       icon(c, a - 25, 483)
-      text(c, name, a + 16, 486, 19, paper)
+      text(c, name, a + 16, 486, 19, ink)
       ui.zone(a - 55, 453, 110, 60, () => {
         app.panel = (['stash', 'album', 'upgrades'] as const)[i]
         app.selected = app.carry
@@ -143,11 +161,11 @@ export function home(ui: UI, app: Session, edge: number, top: number) {
     }
     ui.button(504, 459, 234, 49, '', () => {
       app.panel = 'shop'
-    }, 'green')
-    pack(c, 535, 482, 1.12)
-    text(c, '口袋', 585, 483, 22, '#19393c')
-    box(c, 617, 468, 107, 30, 14, '#245451')
-    text(c, `${bagOf(p.bag).name} ${cellCount(p.bag)}格`, 670, 483, 15, paper, 'center', '', 0, 98)
+    }, 'teal')
+    pack(c, 535, 482, 1.06)
+    text(c, '口袋', 585, 483, 22, ink)
+    inkBox(c, 617, 468, 107, 30, 5, palette.cream, ink, 1.8)
+    text(c, `${bagOf(p.bag).name} ${cellCount(p.bag)}格`, 670, 483, 15, ink, 'center', '', 0, 98)
   } else if (__DEBUG__) text(c, `${config.slice.name} · 临时鼠窝`, 245, 481, 18, paper, 'center', ink, 4)
 }
 
@@ -204,34 +222,34 @@ function shop(ui: UI, app: Session, close: () => void) {
     const wearing = p.bag === bag.id
     const craft = bag.id === 'patch' && !owned
     const short = !owned && !craft && p.coins < bag.price
-    box(c, x - 91, 101, 182, 316, 16, '#b77041')
-    box(c, x - 91, 97, 182, 316, 16, wearing ? '#e1efbd' : '#ffdfa1', wearing ? '#277b62' : '#c6864e', wearing ? 3 : 2)
+    box(c, x - 88, 102, 182, 316, 8, 'rgba(31,23,21,0.22)')
+    inkBox(c, x - 91, 97, 182, 316, 8, wearing ? '#dfecea' : palette.cream, wearing ? palette.tealDark : ink, wearing ? 3.4 : 2.5)
     text(c, bag.name, x, 120, 21, ink)
     if (wearing) {
-      spark(c, x - 61, 120, 7, '#df8927')
-      spark(c, x + 61, 120, 7, '#df8927')
+      spark(c, x - 61, 120, 7, palette.tealDark)
+      spark(c, x + 61, 120, 7, palette.tealDark)
     }
     previewBag(c, bag, x)
     const shape = `${bag.mask[0].length}×${bag.mask.length}`
     text(c, `${shape}  ·  ${cellCount(bag.id)} 格`, x, 303, 20, ink)
     if (wearing) {
-      box(c, x - 76, 349, 152, 47, 18, '#276b5a', ink, 2.5)
-      paw(c, x - 41, 373, 0.78, gold)
-      text(c, '已装备', x + 13, 373, 19, paper)
+      inkBox(c, x - 76, 349, 152, 47, 7, palette.teal, ink, 2.6)
+      paw(c, x - 41, 373, 0.78, ink)
+      text(c, '已装备', x + 13, 373, 19, ink)
       return
     }
     if (craft) {
-      text(c, `${cost.coins} 米币 + 棉絮 ×${has(cost.items, 'lint')}`, x, 330, 16, '#8c442b')
+      text(c, `${cost.coins} 米币 + 棉絮 ×${has(cost.items, 'lint')}`, x, 330, 16, palette.terracottaDark)
       ui.button(x - 76, 350, 152, 43, '去升级', () => {
         app.panel = 'upgrades'
       }, 'plain')
       return
     }
-    if (short) text(c, `还差 ${bag.price - p.coins} 米币`, x, 330, 16, '#9c3028')
+    if (short) text(c, `还差 ${bag.price - p.coins} 米币`, x, 330, 16, palette.terracottaDark)
     const label = owned ? '换上' : `${bag.price} 米币购买`
-    ui.button(x - 76, 350, 152, 43, label, () => app.equipBag(bag.id), owned ? 'green' : short ? 'off' : 'gold')
+    ui.button(x - 76, 350, 152, 43, label, () => app.equipBag(bag.id), owned ? 'teal' : short ? 'off' : 'gold')
   })
-  text(c, `口袋越大，能装的格数越多。${weightHint}。`, 480, 449, 18, '#80402b')
+  text(c, `口袋越大，能装的格数越多。${weightHint}。`, 480, 449, 18, palette.inkSoft)
 }
 
 function inventory(ui: UI, app: Session) {
@@ -249,19 +267,19 @@ function inventory(ui: UI, app: Session) {
     const n = has(p.stash, kind)
     const unlocked = album ? has(p.collection, kind) > 0 : n > 0
     const active = app.selected === kind
-    box(c, x, y, 111, 77, 12, active ? '#ffca69' : '#eabe80', active ? '#b35027' : '#c1844f', active ? 3 : 1.5)
+    inkBox(c, x, y, 111, 77, 6, active ? '#d6ecee' : palette.cream, active ? palette.tealDark : ink, active ? 3 : 1.8)
     c.globalAlpha = unlocked ? 1 : 0.42
     itemIcon(c, kind, x + 55, y + 27, 1.15)
     text(c, items[kind].name, x + 55, y + 59, 16, ink)
     const { w, h } = dimensions(kind)
     for (let j = 0; j < h; j++) {
       for (let k = 0; k < w; k++) {
-        box(c, x + 8 + 7 * k, y + 8 + 7 * j, 6, 6, 1.4, '#fff2bf', '#80412f', 1.2)
+        box(c, x + 8 + 7 * k, y + 8 + 7 * j, 6, 6, 1.2, palette.creamWarm, ink, 1.2)
       }
     }
     c.globalAlpha = 1
     if (n && !album) text(c, `${n}`, x + 95, y + 17, 16, ink)
-    if (app.carry === kind && !album) text(c, '带', x + 95, y + 37, 15, '#177358')
+    if (app.carry === kind && !album) text(c, '带', x + 95, y + 37, 15, palette.tealDark)
     ui.zone(x, y, 111, 77, () => {
       app.selected = kind
     })
@@ -324,12 +342,12 @@ function workshop(ui: UI, app: Session) {
   upgrades.forEach((upgrade, i) => {
     const y = 138 + i * 104
     const bought = app.profile.upgrades.includes(upgrade.id)
-    box(c, 139, y, 682, 90, 16, '#edc185', '#ba7945', 2)
+    inkBox(c, 139, y, 682, 90, 8, palette.cream, ink, 2.4)
     const kind = kinds(upgrade.cost.items)[0]
     if (!i) pack(c, 186, y + 44, 1.45)
     else itemIcon(c, kind, 186, y + 44, 1.37)
     text(c, upgrade.name, 228, y + 27, 23, ink, 'left')
-    text(c, effects[i], 228, y + 61, 17, '#864732', 'left')
+    text(c, effects[i], 228, y + 61, 17, palette.inkSoft, 'left')
     text(
       c,
       `${items[kind].name} ${has(app.profile.stash, kind)}/${has(upgrade.cost.items, kind)}`,
@@ -357,9 +375,21 @@ export function homePanel(ui: UI, app: Session) {
     app.panel = 'home' as const
   }
   if (app.panel === 'album' || app.panel === 'stash') return inventory(ui, app)
-  if (app.panel === 'maps') {
-    ui.sheet(48, 31, 864, 473, '选择地图', close)
-    coins(c, app.profile.coins, 80, 55)
+  if (app.panel === 'maps' || app.panel === 'routes') {
+    const p = app.profile
+    paperBackdrop(c, -480, -270, 1920, 1080, 'blush')
+    ui.topBar(-480, 0, 1920, 52)
+    flourish(c, 944, 65, 0.72, true, true)
+    portrait(c, 36, 26, 38)
+    text(c, config.title, 66, 27, 22, ink, 'left')
+    coin(c, 182, 26, 13)
+    text(c, `${p.coins}`, 204, 27, 21, ink, 'left')
+    const backX = ui.menuBottom > 8 ? 806 : 916
+    pack(c, backX - 178, 26, 0.72)
+    text(c, `${bagOf(p.bag).name} ${cellCount(p.bag)} 格`, backX - 154, 27, 17, ink, 'left')
+    ui.backButton(backX, 26, () => {
+      app.panel = app.panel === 'routes' ? 'maps' : 'home'
+    })
     return departureBoard(ui, app)
   }
   if (app.panel === 'upgrades') return workshop(ui, app)
@@ -372,12 +402,12 @@ export function homePanel(ui: UI, app: Session) {
   if (app.panel === 'guide') {
     ui.sheet(134, 53, 692, 430, '出洞指南', close)
     const list = [
-      '左手轻推蹑行，按住冲刺加速。',
+      '轻推摇杆蹑行，按住冲刺加速。点搜点走近，再点搜索。',
       '绿色脚印标出巡逻轨迹，音纹指向最近的脚步声。',
       '点「背包」看状态和装备，搜到的物品可拖入中间的空格。',
       `物品按尺寸占格。${weightHint}。`,
       '能钻进软垫躲藏。咬开鼠道会激怒巡逻的人。',
-      '在选图页买钥匙卡，靠近同号门刷卡能开捷径或珍藏室。',
+      '在路线页买钥匙卡，靠近同号门刷卡能开捷径或珍藏室。',
       `地图每局刷新任务，找齐标记物或在任一圈内连续驻守 ${rules.mission.guardSec} 秒。`,
       `在出口长按回家。完成本局任务并回窝可得 ${rules.mission.coins} 米币。`,
     ]
@@ -393,11 +423,10 @@ export function homePanel(ui: UI, app: Session) {
     text(c, '使用临时仓库，每次重玩都会重置。', 480, 143, 19, ink)
     const labels = ['墙洞出发', '点心柜', '厨房窄缝', '宝贝匣', '沙发坐垫', '红装试玩']
     scenarios.forEach((start, i) => {
-      if (start === 'hotelGate' || start === 'metroGate') {
-        const hotel = start === 'hotelGate'
-        const x = hotel ? 133 : 490
-        const label = hotel ? '铃兰大酒店 · H1 传菜口' : '旧城地下线 · M2 失物库'
-        ui.button(x, 301, 337, 58, label, () => app.launch(start), hotel ? 'gold' : 'green', 21)
+      if (start === 'hotelGate' || start === 'metroGate' || start === 'hotelLobby') {
+        const names = { hotelGate: '酒店 · H1 传菜口', hotelLobby: '酒店 · 大堂前台', metroGate: '地铁 · M2 失物库' }
+        const x = 133 + (i - labels.length) * 234
+        ui.button(x, 301, 222, 58, names[start], () => app.launch(start), start === 'hotelLobby' ? 'red' : 'teal', 20)
         return
       }
       const x = 133 + 117 * i
@@ -407,8 +436,8 @@ export function homePanel(ui: UI, app: Session) {
       const load = data.slots.reduce((n, kind) => n + items[kind as ItemId].slots, 0)
       text(c, `${rules.limitSec - data.elapsedSec} 秒 · 负重 ${load}`, x + 54, 259, 15, ink, 'center', '', 0, 106)
     })
-    text(c, '两个新起点均配齐本图钥匙卡，可探索整张地图。', 480, 397, 18, ink)
-    text(c, __WEB__ ? '按 E 刷卡，向上穿过小门。' : '点「刷卡」，向上穿过小门。', 480, 429, 17, '#924c32')
+    text(c, '酒店和地铁试玩已配齐钥匙卡，可探索整张地图。', 480, 397, 18, ink)
+    text(c, '到大堂点「前台抽屉」搜索，或在读卡器旁刷卡通行。', 480, 429, 17, '#924c32')
   }
 }
 
