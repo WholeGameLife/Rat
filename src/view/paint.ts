@@ -1,6 +1,7 @@
 import type { ItemId } from '../core/config'
 import type { MapId } from '../core/level'
 import { offscreenCanvas } from '../platform/host'
+import { drawCheese, drawItemIcon } from './items'
 
 export type Ctx = CanvasRenderingContext2D
 type Fill = string | CanvasGradient
@@ -773,166 +774,9 @@ export function pack(c: Ctx, x: number, y: number, scale = 1) {
 }
 
 export function cheese(c: Ctx, x: number, y: number, scale: number) {
-  local(c, x, y, scale)
-  shape(
-    c,
-    [
-      [-19, -4],
-      [7, -16],
-      [18, -13, 19, -5],
-      [19, 12],
-      [-19, 15],
-    ],
-    '#dfa63c',
-    ink,
-    2.4
-  )
-  shape(
-    c,
-    [
-      [-19, -4],
-      [7, -16],
-      [17, -13, 19, -5],
-      [-19, -3],
-    ],
-    '#f5d97c',
-    ink,
-    1.5
-  )
-  for (const [a, b, r] of [
-    [-10, 4, 3.4],
-    [1, 9, 2.5],
-    [11, 3, 4.4],
-    [6, -10, 2.4],
-  ]) {
-    oval(c, a, b, r, r * 0.88, '#b97b22', ink, 1.1)
-  }
-  c.restore()
+  drawCheese(c, x, y, scale)
 }
 
 export function itemIcon(c: Ctx, kind: ItemId, x: number, y: number, scale = 1) {
-  local(c, x, y, scale)
-  const brown = ink
-  switch (kind) {
-    case 'cheese':
-      cheese(c, 0, 0, 1)
-      break
-    case 'lint': {
-      const clouds = [
-        [-10, 2, 8],
-        [6, 2, 11],
-        [-3, -6, 10],
-        [-4, 6, 10],
-        [12, 5, 6],
-      ]
-      for (const [a, b, r] of clouds) oval(c, a, b, r, r, '#d7c5bc', '#795349', 2.5)
-      for (const [a, b, r] of clouds) oval(c, a, b - 0.4, r, r - 0.6, '#fffcef')
-      stroke(c, '#e0cfc1', 2, [-9, 4], [-4, 9, 1, 3], [7, 7, 9, 1])
-      break
-    }
-    case 'crumb':
-      shape(
-        c,
-        [
-          [-14, -10],
-          [-2, -16],
-          [8, -12],
-          [6, -6, 14, -4],
-          [12, 3, 17, 4],
-          [11, 13],
-          [0, 16],
-          [-12, 12],
-          [-17, 0],
-        ],
-        '#f3a344',
-        brown,
-        2.5
-      )
-      for (const [a, b] of [
-        [-10, -4],
-        [-3, 8],
-        [6, 2],
-        [-1, -9],
-        [14, -11],
-        [19, -7],
-      ])
-        oval(c, a, b, 2.4, 2.4, '#8e4927')
-      break
-    case 'marble':
-    case 'wheel':
-    case 'cap':
-      oval(c, 0, 0, 16, 16, kind === 'wheel' ? '#456169' : kind === 'cap' ? '#e55b47' : '#44b2d6', ink, 2.5)
-      oval(c, -1, -1, 10, 10, kind === 'wheel' ? '#f7c258' : '#ffffff44', '#ffedc6', 2)
-      oval(c, -6, -7, 4, 2.5, '#fffce8', '', 0, -0.6)
-      break
-    case 'thread':
-    case 'ribbon':
-      c.rotate(0.43)
-      box(c, -10, -13, 20, 26, 2, kind === 'thread' ? '#cd8550' : '#e77977', brown)
-      for (let i = -8; i < 10; i += 5) stroke(c, '#ffce98', 1.5, [-9, i], [9, i + 2])
-      for (const i of [-15, 10]) box(c, -14, i, 28, 6, 2, '#efb364', brown)
-      break
-    case 'oat':
-    case 'peanut':
-    case 'berry':
-      for (const [a, b, angle] of [
-        [-8, 0, -0.6],
-        [7, -5, 0.6],
-        [3, 9, 1.4],
-      ]) {
-        oval(
-          c,
-          a,
-          b,
-          6,
-          10,
-          kind === 'berry' ? '#c55668' : kind === 'peanut' ? '#ca8442' : '#ffd270',
-          brown,
-          1.8,
-          angle
-        )
-        oval(c, a - 1, b - 2, 1, 5, '#fff1bd', '', 1, angle)
-      }
-      break
-    case 'train':
-      box(c, -17, -4, 34, 14, 3, '#d96148', ink)
-      box(c, 1, -16, 15, 17, 3, '#4eb9ac', ink)
-      box(c, -15, -12, 8, 9, 1, '#f4ac39', ink)
-      for (const i of [-10, 9]) oval(c, i, 11, 6, 6, gold, ink, 2.5)
-      break
-    case 'stamp':
-    case 'block':
-    case 'toast':
-      c.rotate(-0.12)
-      box(c, -15, -15, 30, 30, kind === 'toast' ? 9 : 2, kind === 'block' ? '#5dbda0' : '#ffdd89', brown, 3)
-      if (kind === 'toast') box(c, -10, -10, 20, 20, 6, '#fff4cc')
-      else if (kind === 'block') text(c, 'A', 0, 0, 21, paper)
-      else spark(c, 0, 0, 11, '#eb6d3e')
-      break
-    case 'duck':
-      oval(c, 0, 5, 17, 10, '#ffda47', brown)
-      oval(c, -6, -6, 10, 10, '#ffda47', brown)
-      oval(c, -16, -4, 5, 3, '#fb7f36', brown, 1.5)
-      oval(c, -8, -8, 2, 2, ink)
-      break
-    case 'bell':
-    case 'top':
-      c.rotate(kind === 'top' ? 3.4 : -0.25)
-      oval(c, 0, -10, 5, 7, gold, brown)
-      shape(
-        c,
-        [
-          [-17, 9],
-          [-12, 3],
-          [-11, -16, 11, -16, 12, 3],
-          [17, 9],
-        ],
-        kind === 'top' ? '#db5b45' : gold,
-        brown
-      )
-      oval(c, 0, 10, 17, 4, brown, ink)
-      oval(c, 0, 12, 5, 5, gold, brown)
-      break
-  }
-  c.restore()
+  drawItemIcon(c, kind, x, y, scale)
 }

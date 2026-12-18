@@ -7,9 +7,26 @@ import { alertness } from '../core/owner'
 import { canSee, known } from '../core/perception'
 import { nearPassage } from '../core/sim'
 import { drawBackdrop } from './backdrop'
+import {
+  coverMetrics,
+  drawBoxShadow,
+  isLockerSite,
+  isLuggageSite,
+  isRiceBarrelSite,
+  siteMetrics,
+  WALL_HEIGHT_PX,
+} from './box3d'
 import { drawFloor } from './floor'
 import { exploredWallRuns, fogState, paintWithFog, rectFog, type FogState } from './fog'
-import { drawCabinet, drawTable, drawUpholstery } from './furnishings'
+import {
+  drawBasket,
+  drawCabinet,
+  drawCornerScatter,
+  drawKeepsakeBox,
+  drawRiceBarrel,
+  drawTable,
+  drawUpholstery,
+} from './furnishings'
 import { missionInRoom } from './missions'
 import { drawMouse } from './mouse'
 import {
@@ -17,7 +34,7 @@ import {
   oval, palette, paper, shape, spark, stroke, text, type Ctx,
 } from './paint'
 import { drawPatrol } from './patrol'
-import { clamp, RoomView, tile, worldScale } from './perspective'
+import { clamp, projectBox, RoomView, tile, worldScale, type Box3D } from './perspective'
 import { receptionPrint, receptionSide } from './prints'
 import { drawGates, drawPassages, drawProp, luggage, serviceDesk } from './scenery'
 import { drawScent } from './signals'
@@ -51,13 +68,43 @@ function partition(c: Ctx, run: Run, view: RoomView, rect: Point, station: boole
   const e = view.project(r + 0.5, back)
   const f = view.project(r + 0.5, front)
   const vertical = t < b
-  const rise = vertical ? 56 : 88
+  const rise = WALL_HEIGHT_PX
   const scaleBack = view.scaleAt(back)
   const scaleFront = view.scaleAt(front)
-  const [base, sideShade, topLit, topDark, trim] = station
-    ? ['#2b4143', '#1e3032', '#64928e', '#466a69', '#f2ac4c']
-    : ['#552f25', '#3d1f19', '#aa6441', '#85492e', '#e2aa68']
-  const lift = (p: Vec, scale: number): Vec => [p[0], p[1] - rise * scale]
+  const wallStyle = station
+    ? {
+        upperLit: '#608d86', upperDark: '#36585d',
+        sideUpperLit: '#426668', sideUpperDark: '#274247',
+        dadoLit: '#2b474b', dadoDark: '#1c3135',
+        sideDado: '#192b2f',
+        rail: '#c88d42', railHi: '#f3cb74',
+        skirting: '#142428',
+        capLit: '#4b6c6e', capDark: '#293e41',
+        trim: '#e7b15a',
+      }
+    : run.mapId === 'hotel'
+      ? {
+          upperLit: '#d5a189', upperDark: '#aa6c59',
+          sideUpperLit: '#a8705e', sideUpperDark: '#7c4c40',
+          dadoLit: '#7a3c2d', dadoDark: '#51251e',
+          sideDado: '#451f19',
+          rail: '#b57143', railHi: '#f1c984',
+          skirting: '#3b1c17',
+          capLit: '#753f30', capDark: '#4d271f',
+          trim: '#e2aa68',
+        }
+      : {
+          upperLit: '#e7c18f', upperDark: '#c38c64',
+          sideUpperLit: '#bc8861', sideUpperDark: '#926346',
+          dadoLit: '#874630', dadoDark: '#5c2d20',
+          sideDado: '#4d251b',
+          rail: '#ba7746', railHi: '#f5d494',
+          skirting: '#422019',
+          capLit: '#7b4530', capDark: '#532c1f',
+          trim: '#e6b272',
+        }
+  const liftAt = (p: Vec, scale: number, z: number): Vec => [p[0], p[1] - rise * z * scale]
+  const lift = (p: Vec, scale: number): Vec => liftAt(p, scale, 1)
   const ua = lift(a, scaleBack)
   const ue = lift(e, scaleBack)
   const ud = lift(d, scaleFront)
@@ -67,43 +114,109 @@ function partition(c: Ctx, run: Run, view: RoomView, rect: Point, station: boole
   const minY = Math.min(ua[1], ue[1], ud[1], uf[1])
   const maxY = Math.max(a[1], e[1], d[1], f[1])
   let opacity = 1
-  if (!vertical && b > run.pos[1] && maxY > view.footY && minY < view.footY - 6 && minX < view.footX + 34 && maxX > view.footX - 36) {
-    opacity = 0.52
+  if (!vertical && b > run.pos[1] && maxY > view.footY && minY < view.footY + 6 && minX < view.footX + 54 && maxX > view.footX - 54) {
+    opacity = 0.38
   }
   const drawWall = (target: Ctx) => {
     const shadowAlpha = (255 - info.minAlpha) / 255
     if (shadowAlpha > 0.04) {
       target.save()
       target.globalAlpha *= shadowAlpha
-      shape(target, [a, e, [f[0] + 10 * scaleFront, f[1] + 11 * scaleFront], [d[0] - 4 * scaleFront, d[1] + 11 * scaleFront]], '#23131072')
+      shape(target, [a, e, [f[0] + 14 * scaleFront, f[1] + 13 * scaleFront], [d[0] - 5 * scaleFront, d[1] + 13 * scaleFront]], '#23131078')
       target.restore()
     }
-    shape(target, [ua, ue, e, f, d, a], gradient(target, ud[1], d[1], base, sideShade), ink, 2.6)
-    // Shade whichever vertical cheek faces the camera center for 3D block volume.
-    if (e[0] < view.width / 2) shape(target, [ue, uf, f, e], sideShade, ink, 2)
-    else if (a[0] > view.width / 2) shape(target, [ua, ud, d, a], sideShade, ink, 2)
-    shape(target, [ua, ue, uf, ud], gradient(target, ua[1], ud[1], topDark, topLit), ink, 2.4)
-    stroke(target, trim, 2.1, ud, uf)
-    stroke(target, '#21110f99', 2, d, f)
-    if (vertical) {
-      stroke(target, trim, 2.6, ua, ud)
-      for (let y = Math.ceil(back / 3) * 3; y < front; y += 3) {
+
+    // Outer silhouette base fill.
+    shape(target, [ua, ue, e, f, d, a], wallStyle.sideDado, ink, 2.6)
+
+    // Visible vertical cheek facing camera center, painted with full architectural wall layers.
+    const drawSideFace = (backPt: Vec, frontPt: Vec) => {
+      const topB = liftAt(backPt, scaleBack, 1)
+      const topF = liftAt(frontPt, scaleFront, 1)
+      const railTopB = liftAt(backPt, scaleBack, 0.31)
+      const railTopF = liftAt(frontPt, scaleFront, 0.31)
+      const railBotB = liftAt(backPt, scaleBack, 0.27)
+      const railBotF = liftAt(frontPt, scaleFront, 0.27)
+      const skirtB = liftAt(backPt, scaleBack, 0.07)
+      const skirtF = liftAt(frontPt, scaleFront, 0.07)
+      shape(target, [topB, topF, railTopF, railTopB], gradient(target, topF[1], railTopF[1], wallStyle.sideUpperLit, wallStyle.sideUpperDark), ink, 1.8)
+      shape(target, [railBotB, railBotF, skirtF, skirtB], wallStyle.sideDado, ink, 1.6)
+      shape(target, [railTopB, railTopF, railBotF, railBotB], wallStyle.rail, ink, 1.4)
+      shape(target, [skirtB, skirtF, frontPt, backPt], wallStyle.skirting, ink, 1.5)
+      // Subtle architectural bay seams on long vertical wall faces (every 5 tiles).
+      for (let y = Math.ceil(back / 5) * 5; y < front; y += 5) {
         const sy = view.scaleAt(y)
-        const p = lift(view.project(l - 0.5, y), sy)
-        const q = lift(view.project(r + 0.5, y), sy)
-        stroke(target, ink, 1.6, p, q)
-        oval(target, q[0] - 10 * sy, q[1] + 5 * sy, 3.1 * sy, 2.5 * sy, gold, ink, 1.4)
-      }
-    } else {
-      stroke(target, '#ffda918a', 2, ua, ue)
-      box(target, d[0], d[1] - 14 * scaleFront, f[0] - d[0], 10 * scaleFront, 1, topDark, ink, 1.5)
-      for (let x = Math.max(l, Math.ceil(view.left / 2) * 2); x <= Math.min(r, view.right); x += 2) {
-        const [px, py] = view.project(x, front)
-        const topX = lift(view.project(x, back), scaleBack)
-        stroke(target, ink, 1.5, topX, [px, py - 14 * scaleFront])
-        oval(target, px + 8 * scaleFront, py - 46 * scaleFront, 2.8 * scaleFront, 2.8 * scaleFront, gold, ink, 1.2)
+        const baseP = view.project(backPt === e ? r + 0.5 : l - 0.5, y)
+        stroke(target, 'rgba(30,18,16,0.28)', 1.2 * sy, liftAt(baseP, sy, 0.96), liftAt(baseP, sy, 0.32))
       }
     }
+    if (e[0] < view.width / 2) drawSideFace(e, f)
+    else if (a[0] > view.width / 2) drawSideFace(a, d)
+
+    // Front south-facing interior elevation (full wallpaper + chair rail + wainscot + baseboard).
+    const frontW = f[0] - d[0]
+    if (frontW > 2) {
+      const crownY = ud[1] + rise * 0.06 * scaleFront
+      const railTopY = d[1] - rise * 0.31 * scaleFront
+      const railBotY = d[1] - rise * 0.27 * scaleFront
+      const skirtY = d[1] - rise * 0.07 * scaleFront
+      shape(
+        target,
+        [ud, uf, [f[0], railTopY], [d[0], railTopY]],
+        gradient(target, ud[1], railTopY, wallStyle.upperDark, wallStyle.upperLit, wallStyle.upperDark),
+        ink,
+        2.1,
+      )
+      // Delicate crown moulding right beneath the cutaway wall cap.
+      box(target, d[0], ud[1], frontW, Math.max(3, crownY - ud[1]), 0, wallStyle.rail, ink, 1.4)
+      // Lower wainscot panel zone.
+      box(
+        target,
+        d[0],
+        railBotY,
+        frontW,
+        Math.max(4, skirtY - railBotY),
+        0,
+        gradient(target, railBotY, skirtY, wallStyle.dadoLit, wallStyle.dadoDark),
+        ink,
+        1.8,
+      )
+      // Chair rail & skirting board.
+      box(target, d[0], railTopY, frontW, Math.max(3, railBotY - railTopY), 0, wallStyle.rail, ink, 1.5)
+      stroke(target, wallStyle.railHi, Math.max(1, 1.4 * scaleFront), [d[0] + 1, railTopY + 1.5 * scaleFront], [f[0] - 1, railTopY + 1.5 * scaleFront])
+      box(target, d[0], skirtY, frontW, Math.max(3, d[1] - skirtY), 0, wallStyle.skirting, ink, 1.6)
+      // Architectural wallpaper pilasters & framed wainscot panels (spaced cleanly, never fence-like).
+      if (!vertical) {
+        const bayStep = 4
+        const xStart = Math.max(l, Math.ceil(view.left / bayStep) * bayStep)
+        const xEnd = Math.min(r, view.right)
+        for (let x = xStart; x <= xEnd; x += bayStep) {
+          const [px] = view.project(x, front)
+          if (px <= d[0] + 6 || px >= f[0] - 6) continue
+          stroke(target, station ? 'rgba(20,38,40,0.34)' : 'rgba(92,46,36,0.22)', 1.2 * scaleFront, [px, crownY + 2], [px, railTopY - 2])
+          if (station) {
+            for (const rz of [0.82, 0.62, 0.42]) {
+              oval(target, px + 5 * scaleFront, d[1] - rise * rz * scaleFront, 1.7 * scaleFront, 1.7 * scaleFront, '#9ba589', ink, 0.8)
+            }
+          }
+          // Inset wainscot frame between bays.
+          const nextX = Math.min(r + 0.5, x + bayStep)
+          const [nx] = view.project(nextX, front)
+          const panelW = Math.min(nx, f[0]) - px - 12 * scaleFront
+          const panelH = skirtY - railBotY - 10 * scaleFront
+          if (panelW > 18 && panelH > 10) {
+            box(target, px + 6 * scaleFront, railBotY + 5 * scaleFront, panelW, panelH, 2, '', station ? '#3f6466' : '#a96745', 1.3)
+          }
+        }
+      }
+    }
+
+    // Clean solid architectural cutaway top cap (no skew fence lines across the cap).
+    shape(target, [ua, ue, uf, ud], gradient(target, ua[1], ud[1], wallStyle.capDark, wallStyle.capLit), ink, 2.4)
+    stroke(target, wallStyle.trim, 2.0, ud, uf)
+    stroke(target, '#ffda9166', 1.5, ua, ue)
+    if (vertical) stroke(target, wallStyle.trim, 2.2, ua, ud)
+    stroke(target, '#21110f99', 2, d, f)
   }
   if (info.fullyLit) {
     c.save()
@@ -123,94 +236,78 @@ function partition(c: Ctx, run: Run, view: RoomView, rect: Point, station: boole
   )
 }
 
-function furniture(c: Ctx, site: Site, open: boolean, map: Level, w: number, h: number) {
+function furniture(c: Ctx, site: Site, open: boolean, map: Level, frame: Sprite, box3d?: Box3D) {
   if (!site.solid) {
-    for (let i = 0; i < 5; i++) oval(c, w / 2 + i * 11 - 20, h - (i * 19) % 15, 5, 4, '#9c5837', '#583229')
+    drawCornerScatter(c, frame.w, frame.h, open)
     return
   }
   if (site.id === 'LG3') {
-    receptionPrint(c, 0, h, w, h, open)
+    receptionPrint(c, 0, frame.h, frame.w, frame.h, open)
     return
   }
   if (site.id === 'LG2' || site.id === 'LG4') {
-    receptionSide(c, w / 2, h, w / 180, site.id === 'LG4', open)
+    receptionSide(c, frame.w / 2, frame.h, frame.w / 180, site.id === 'LG4', open)
     return
   }
-  const locker = ['U3', 'U4', 'U5'].includes(site.id)
-  if (site.id === 'BG2' || site.id === 'U2' || site.id === 'H7') {
-    luggage(c, w, h, site.id === 'BG2', open)
+  if (!box3d) return
+  const locker = isLockerSite(site)
+  if (isLuggageSite(site)) {
+    luggage(c, box3d, site.id === 'BG2', open)
   } else if (locker || (map.id === 'metro' && (site.pool === 'cabinet' || site.id === 'W1'))) {
-    serviceDesk(c, w, h, site, open, locker)
+    serviceDesk(c, box3d, site, open, locker)
+  } else if (isRiceBarrelSite(site)) {
+    drawRiceBarrel(c, box3d, open)
   } else if (site.pool === 'soft') {
-    drawUpholstery(c, w, h, site.id === 'L1', open)
+    drawUpholstery(c, box3d, site, open)
   } else if (site.pool === 'tray') {
-    drawTable(c, w, h, site.id === 'D1' || site.id === 'BN1')
+    drawTable(c, box3d, site)
   } else if (site.pool === 'basket' || site.pool === 'grain') {
-    const grain = site.pool === 'grain'
-    box(c, 0, 0, w, h, 25, '#c08449', ink, 4)
-    for (let i = 7; i < w - 8; i += 17) stroke(c, '#925630', 3, [i, h - 21], [i, 22])
-    box(c, -3, -6, w + 6, h * 0.7, 28, '#f3ba6b', ink, 3)
-    box(c, 6, 2, w - 12, h * 0.7 - 15, 22, '#875235', ink, 2)
-    for (let i = 0; i < Math.floor(w / 34); i++)
-      itemIcon(c, grain ? 'oat' : i % 2 ? 'ribbon' : 'lint', 22 + i * 34, h * 0.32, 1.02)
+    drawBasket(c, box3d, site.pool === 'grain', open)
   } else if (site.pool === 'keepsake' || site.pool === 'treat') {
-    const tin = site.pool === 'treat'
-    const main = tin ? palette.terracottaDark : '#365959'
-    const light = tin ? '#de7960' : '#6c9e90'
-    box(c, 0, 0, w, h, 17, main, ink, 4)
-    box(c, 0, -9, w, h - 8, 17, gradient(c, 0, h, light, main), ink, 3)
-    box(c, 7, -2, w - 14, h - 23, 13, '', gold, 2)
-    if (open) box(c, 10, 1, w - 20, h - 29, 12, '#4f2333', ink, 3)
-    else {
-      itemIcon(c, tin ? 'berry' : 'stamp', w / 2, h / 2 - 13, 1.2)
-      for (const sign of [-1, 1]) spark(c, w / 2 + sign * 43, h / 2 - 13, 9)
-    }
-    box(c, w / 2 - 14, h - 28, 28, 22, 7, gold, ink, 2.5)
-    oval(c, w / 2, h - 17, 4, 4, ink)
-  } else drawCabinet(c, w, h, site, open)
+    drawKeepsakeBox(c, box3d, site.pool === 'treat', open)
+  } else drawCabinet(c, box3d, site, open)
 }
 
-// A tall object keeps its base on the floor. The height of its face is
-// independent of the foreshortened footprint in the simulation.
-function placed(view: RoomView, rect: Point, height: number): Sprite {
-  const [l, t, r, b] = rect
-  const base = b + 0.32
-  const scale = view.scaleAt(base)
-  const [x, y] = view.project(l - 0.5, base)
-  const w = (r - l + 1) * tile * scale
-  const h = Math.max(height * scale, view.depth(base) - view.depth(t - 0.5) + 24 * scale)
-  return { x, y: y - h, w, h }
-}
-
-function siteFrame(site: Site, view: RoomView): Sprite {
+function siteLayout(site: Site, view: RoomView, map: Level): { frame: Sprite; box3d?: Box3D } {
   if (!site.solid) {
     const [x, y] = view.project(site.at[0], site.at[1])
-    return { x: x - 33, y: y - 32, w: 66, h: 32 }
+    const scale = view.scaleAt(site.at[1])
+    const w = 66 * scale
+    const h = 32 * scale
+    return { frame: { x: x - w / 2, y: y - h, w, h } }
   }
   if (site.id === 'LG3') {
-    const [x, y] = view.project(site.at[0], site.solid[3] + 0.32)
-    const w = 472 * worldScale * view.scaleAt(site.solid[3])
+    const front = site.solid[3] + 0.32
+    const [x, y] = view.project(site.at[0], front)
+    const w = 472 * worldScale * view.scaleAt(front)
     const h = w * 182 / 458
-    return { x: x - w / 2, y: y - h, w, h }
+    return { frame: { x: x - w / 2, y: y - h, w, h } }
   }
   if (site.id === 'LG2' || site.id === 'LG4') {
     const [l, , r, b] = site.solid
-    const [x, y] = view.project((l + r) / 2, b + 0.32)
-    const scale = view.scaleAt(b) * 1.18
-    return { x: x - 90 * scale, y: y - 250 * scale, w: 180 * scale, h: 250 * scale }
+    const front = b + 0.32
+    const [x, y] = view.project((l + r) / 2, front)
+    const scale = view.scaleAt(front) * 1.18
+    return { frame: { x: x - 90 * scale, y: y - 250 * scale, w: 180 * scale, h: 250 * scale } }
   }
-  const heights: Record<string, number> = {
-    soft: 210, cabinet: 188, fresh: 205, tray: 148, keepsake: 128, treat: 130, toybox: 152,
-  }
-  return placed(view, site.solid, site.id === 'K2' ? 252 : heights[site.pool] ?? 134)
+  const { rise, headroom } = siteMetrics(site, map)
+  const box3d = projectBox(view, site.solid, rise, headroom)
+  return { frame: { x: box3d.x, y: box3d.y, w: box3d.w, h: box3d.h }, box3d }
 }
 
 // Only the lower part of the side prints is interactive. The plants reach
 // over the desk, but tapping the register should still select its drawers.
-function siteHit(site: Site, frame: Sprite): SiteHit {
+function siteHit(site: Site, frame: Sprite, box3d?: Box3D): SiteHit {
   const { x, y, w, h } = frame
   if (site.id === 'LG2' || site.id === 'LG4') {
     return { id: site.id, x: x + (site.id === 'LG2' ? w * 0.32 : 0), y: y + h / 2, w: w * 0.68, h: h / 2 }
+  }
+  if (box3d) {
+    const top = Math.min(box3d.tbl[1], box3d.tfl[1])
+    const bottom = Math.max(box3d.fl[1], box3d.fr[1])
+    const left = Math.min(box3d.bl[0], box3d.fl[0])
+    const right = Math.max(box3d.br[0], box3d.fr[0])
+    return { id: site.id, x: x + left, y: y + top, w: Math.max(1, right - left), h: Math.max(1, bottom - top) }
   }
   return { ...frame, id: site.id }
 }
@@ -223,17 +320,23 @@ function paintSprite(
   fog: FogState,
   rect: Point,
   extra: Point | undefined,
+  box3d: Box3D | undefined,
   paint: (target: Ctx) => void,
 ) {
   const info = rectFog(fog, rect, extra)
   if (!info.explored) return
   const { x, y, w, h } = frame
+  if (x + w < -60 || x > view.width + 60 || y + h < -60 || y > view.height + 60) return
   // Fade tall foreground pieces as the last visible floor tile leaves the
   // screen. A table beyond the bottom edge must not mask the playable aisle.
   const fade = clamp((view.height - view.screenY(back - 0.5)) / 64, 0, 1)
   if (!fade) return
   let alpha = fade
-  if (y + h > view.footY && y < view.footY - 6 && x < view.footX + 34 && x + w > view.footX - 36) {
+  const occBottom = box3d ? y + Math.max(box3d.fl[1], box3d.fr[1]) : y + h
+  const occTop = box3d ? y + Math.min(box3d.tbl[1], box3d.tfl[1]) : y
+  const occLeft = box3d ? x + Math.min(box3d.bl[0], box3d.fl[0]) : x
+  const occRight = box3d ? x + Math.max(box3d.br[0], box3d.fr[0]) : x + w
+  if (occBottom > view.footY && occTop < view.footY - 8 && occLeft < view.footX + 34 && occRight > view.footX - 36) {
     alpha *= 0.46
   }
   const scale = view.scaleAt(back)
@@ -241,7 +344,8 @@ function paintSprite(
   if (shadowAlpha > 0.04) {
     local(c, x, y)
     c.globalAlpha = shadowAlpha
-    shadow(c, w / 2, h, w * 1.04, 13 * scale)
+    if (box3d) drawBoxShadow(c, box3d)
+    else shadow(c, w / 2, h, w * 1.04, 13 * scale)
     c.restore()
   }
   if (info.fullyLit) {
@@ -251,7 +355,8 @@ function paintSprite(
     c.restore()
     return
   }
-  paintWithFog(c, frame, fog, rect, 'horizontal', alpha, target => {
+  const axis = rect.length >= 4 && rect[3] - rect[1] > rect[2] - rect[0] ? 'vertical' : 'horizontal'
+  paintWithFog(c, frame, fog, rect, axis, alpha, target => {
     local(target, x, y)
     paint(target)
     target.restore()
@@ -263,22 +368,24 @@ function furnitureLayers(c: Ctx, run: Run, view: RoomView, fog: FogState, layers
   for (const { style, rect } of map.cover) {
     if (!view.contains(rect)) continue
     if (!rectFog(fog, rect).explored) continue
-    const frame = placed(view, rect, style === 'plant' ? 215 : style === 'books' ? 175 : 135)
+    const { rise, headroom } = coverMetrics(style)
+    const box3d = projectBox(view, rect, rise, headroom)
+    const frame = { x: box3d.x, y: box3d.y, w: box3d.w, h: box3d.h }
     layers.push({ depth: rect[3], paint: () => {
-      paintSprite(c, view, frame, rect[1], fog, rect, undefined, target => drawProp(target, style, frame.w, frame.h))
+      paintSprite(c, view, frame, rect[1], fog, rect, undefined, box3d, target => drawProp(target, style, box3d))
     } })
   }
   for (const site of map.sites) {
     if (!view.contains(site.solid ?? site.at) && !view.contains(site.at)) continue
     const footprint = site.solid ?? site.at
     if (!rectFog(fog, footprint, site.at).explored) continue
-    const frame = siteFrame(site, view)
+    const { frame, box3d } = siteLayout(site, view, map)
     const state = run.containers[site.id]
     layers.push({ depth: site.solid?.[3] ?? site.at[1], paint: () => {
-      paintSprite(c, view, frame, site.solid?.[1] ?? site.at[1], fog, footprint, site.at, target => {
-        furniture(target, site, state?.opened, map, frame.w, frame.h)
+      paintSprite(c, view, frame, site.solid?.[1] ?? site.at[1], fog, footprint, site.at, box3d, target => {
+        furniture(target, site, state?.opened, map, frame, box3d)
       })
-      if (state && known(run, site.at) && canSee(run, site.at)) hits.push(siteHit(site, frame))
+      if (state && known(run, site.at) && canSee(run, site.at)) hits.push(siteHit(site, frame, box3d))
     } })
   }
 }
@@ -303,9 +410,11 @@ function mouseSprite(c: Ctx, run: Run, t: number, view: RoomView) {
   local(c, ...view.project(x, y), size)
   oval(c, 0, -1, 54, 10, '#35171678')
   if (hole) oval(c, 0, -1, 50, 19, '#291d19', palette.tealLight, 3)
-  if (run.facing[0] < 0) c.scale(-1, 1)
-  if (biting) c.rotate(0.17 + Math.sin(t * 28) * 0.05)
-  drawMouse(c, t, run.gait, biting || action?.type === 'search')
+  if (biting) {
+    const tilt = run.facing[0] ? Math.sign(run.facing[0]) * 0.17 : 0
+    c.rotate(tilt + Math.sin(t * 28) * 0.05)
+  }
+  drawMouse(c, t, run.gait, biting || action?.type === 'search', run.facing)
   c.restore()
 }
 
@@ -348,7 +457,8 @@ function markers(c: Ctx, run: Run, view: RoomView, t: number, focus: string | un
     // Make the nearby drawer label the focal point. Distant flanking
     // cabinets are signalled by a glint on the glass or lock itself.
     if (!close && !selected && !empty && (site.id === 'LG2' || site.id === 'LG4')) {
-      const hit = siteHit(site, siteFrame(site, view))
+      const { frame, box3d } = siteLayout(site, view, map)
+      const hit = siteHit(site, frame, box3d)
       const sx = hit.x + hit.w * 0.73
       const sy = hit.y + hit.h * 0.24
       const r = 9 + 1.5 * Math.sin(t * 4)
@@ -420,7 +530,11 @@ function fixtures(c: Ctx, run: Run, view: RoomView, t: number) {
     if (missionPickup(run.mission, ground.item.id) || !canSee(run, ground.pos)) continue
     const [x, y] = view.project(...ground.pos)
     const scale = view.scaleAt(ground.pos[1])
-    itemIcon(c, ground.item.kind, x + 19 * scale, y + 8 * scale, 0.76 * scale)
+    const ix = x + 19 * scale
+    const iy = y + 8 * scale
+    oval(c, ix, iy + 10 * scale, 15 * scale, 5.5 * scale, 'rgba(31,23,21,0.34)')
+    oval(c, ix, iy + 9 * scale, 12 * scale, 4.2 * scale, 'rgba(245,235,216,0.28)', 'rgba(229,181,75,0.65)', 1.2 * scale)
+    itemIcon(c, ground.item.kind, ix, iy, 0.82 * scale)
   }
 }
 
@@ -434,10 +548,6 @@ export function drawWorld(c: Ctx, run: Run, view: RoomView, t: number, ripples: 
   drawBackdrop(c, run, map, view)
   const layers: Layer[] = []
   const hits: SiteHit[] = []
-  c.save()
-  c.beginPath()
-  c.rect(0, floorTop, view.width, view.height - floorTop)
-  c.clip()
   for (const rect of [[0, h, w, h], [0, 0, 0, h], [w, 0, w, h], ...map.walls]) {
     if (!view.contains(rect)) continue
     for (const seg of exploredWallRuns(fog, rect, view.left - 1, view.right + 1, view.top - 1, view.near + 1)) {
@@ -448,6 +558,10 @@ export function drawWorld(c: Ctx, run: Run, view: RoomView, t: number, ripples: 
       }
     }
   }
+  c.save()
+  c.beginPath()
+  c.rect(0, floorTop, view.width, view.height - floorTop)
+  c.clip()
   for (const o of watchers(run)) {
     if (!canSee(run, o.pos)) continue
     sightCone(c, run, o, view)

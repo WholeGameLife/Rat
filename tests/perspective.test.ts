@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { levels } from '../src/core/level'
 import { depart, fresh } from '../src/core/profile'
-import { RoomCamera, RoomView } from '../src/view/perspective'
+import {
+  coverMetrics,
+  ELLIPSE_RATIO,
+  MOUSE_HEIGHT_PX,
+  siteMetrics,
+  WALL_HEIGHT_PX,
+} from '../src/view/box3d'
+import { projectBox, pt3, RoomCamera, RoomView, rowStep, tile } from '../src/view/perspective'
 
 const maps = ['home01', 'hotel', 'metro'] as const
 const sizes = [[960, 540], [1280, 540]] as const
@@ -109,4 +116,56 @@ test('靠近地图外边界时镜头贴边停稳，穿过 H1 门槛连续无跳�
   for (let i = 1; i < ys.length; i++) {
     assert.ok(ys[i] >= ys[i - 1] && ys[i] - ys[i - 1] < 6)
   }
+})
+
+test('projectBox 3D 透视盒体在左中右视角下侧面、近大远小和顶底高度均正确', () => {
+  const run = runAt('home01', [30, 20])
+  const rect = [28, 14, 34, 17] as const
+  const leftView = new RoomView(run, 960, 540, 0, [42, 20])
+  const centerView = new RoomView(run, 960, 540, 0, [31, 20])
+  const rightView = new RoomView(run, 960, 540, 0, [20, 20])
+
+  const leftBox = projectBox(leftView, rect, 60, 20)
+  const centerBox = projectBox(centerView, rect, 60, 20)
+  const rightBox = projectBox(rightView, rect, 60, 20)
+
+  assert.equal(leftBox.cheek, 1, '物体在画面左侧时应露出右侧面')
+  assert.equal(centerBox.cheek, 0, '物体跨中线时不应露出侧面')
+  assert.equal(rightBox.cheek, -1, '物体在画面右侧时应露出左侧面')
+  for (const box of [leftBox, centerBox, rightBox]) {
+    assert.ok(box.sBack < box.sFront && box.elevBack < box.elevFront)
+    assert.ok(box.tbl[1] < box.bl[1] && box.tfl[1] < box.fl[1])
+    assert.ok(box.br[0] - box.bl[0] < box.fr[0] - box.fl[0], '底面应近宽远窄')
+    assert.ok(box.tbr[0] - box.tbl[0] < box.tfr[0] - box.tfl[0], '顶面应近宽远窄')
+    const midTop = pt3(box, 0.5, 0.5, 1)
+    const midBot = pt3(box, 0.5, 0.5, 0)
+    assert.ok(midTop[1] < midBot[1] && midTop[0] >= 0 && midTop[0] <= box.w)
+  }
+})
+
+test('双基准尺度常量与三张地图所有摆放物物理高度层级严格合理', () => {
+  const home = levels.home01
+  const hotel = levels.hotel
+  const metro = levels.metro
+  const hSite = (map: typeof home, id: string) => siteMetrics(map.sites.find(s => s.id === id)!, map).rise
+
+  assert.equal(MOUSE_HEIGHT_PX, 60, '基准 A：鼠鼠直立身高应为 60px')
+  assert.equal(WALL_HEIGHT_PX, 188, '基准 B：室内切面隔断墙统一高度应为 188px（高于所有室内家具）')
+  assert.ok(Math.abs(ELLIPSE_RATIO - rowStep / tile) < 1e-7, '圆形投影短长轴比应严格等于地面俯视压缩比')
+
+  assert.ok(hSite(home, 'Z1') < hSite(home, 'D4'), '矮几铁盒应低于编织篮')
+  assert.ok(hSite(home, 'D4') > MOUSE_HEIGHT_PX, '编织篮应略高于鼠鼠')
+  assert.ok(hSite(home, 'D4') < hSite(home, 'L4'), '编织篮应低于茶几')
+  assert.ok(hSite(home, 'L4') < hSite(home, 'D2'), '茶几应低于立式谷物袋')
+  assert.ok(hSite(home, 'D2') < hSite(home, 'D1'), '谷物袋应低于餐桌')
+  assert.ok(hSite(home, 'D1') < hSite(home, 'K1'), '餐桌应略低于家用大米桶')
+  assert.ok(hSite(home, 'K1') > MOUSE_HEIGHT_PX * 1.5, '第一张图米桶高度应显著高于鼠鼠（>=1.5倍鼠高）')
+  assert.ok(coverMetrics('books').rise < hSite(home, 'K2'), '高书架应低于双开门大冰箱')
+  assert.ok(hSite(home, 'K2') < WALL_HEIGHT_PX, '室内切面墙应高于双开门大冰箱，避免像矮栅栏')
+  assert.ok(hSite(hotel, 'GS4') < hSite(hotel, 'GS5') && hSite(hotel, 'GS5') < hSite(hotel, 'BN1'))
+  assert.ok(hSite(hotel, 'BN1') < hSite(hotel, 'PR4'), '婚宴长桌应低于奶油冰柜')
+  assert.ok(hSite(hotel, 'LD4') > hSite(hotel, 'BN1') && hSite(hotel, 'LD4') < hSite(hotel, 'PR4'))
+  assert.ok(hSite(metro, 'F3') < hSite(metro, 'H1') && hSite(metro, 'H1') < hSite(metro, 'W1'))
+  assert.ok(hSite(metro, 'W1') < hSite(metro, 'H5') && hSite(metro, 'H5') < hSite(home, 'K2'))
+  assert.ok(coverMetrics('carton').rise < coverMetrics('dishes').rise && coverMetrics('dishes').rise < coverMetrics('books').rise)
 })

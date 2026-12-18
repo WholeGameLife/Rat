@@ -3,183 +3,389 @@ import { distance, passagesFor } from '../core/grid'
 import { gateCell, levelOf } from '../core/level'
 import type { Run } from '../core/model'
 import { canSee } from '../core/perception'
-import { box, gold, gradient, hatch, ink, inkBox, itemIcon, local, oval, palette, paper, paw, shape, stroke, tau, text, type Ctx } from './paint'
-import { clamp, type RoomView } from './perspective'
+import { drawPrism, drawSidePanelInset, drawTopGrain, ELLIPSE_RATIO, quadBounds } from './box3d'
+import { box, gold, gradient, ink, inkBox, itemIcon, local, oval, palette, paper, paw, shape, stroke, tau, text, type Ctx } from './paint'
+import { clamp, frontQuad, pt3, scaleAtV, topQuad, type Box3D, type RoomView } from './perspective'
 
-function plant(c: Ctx, w: number, h: number) {
-  const scale = Math.min(w / 112, h / 150)
-  local(c, w / 2, h * 0.58, scale)
-  oval(c, 0, 48, 42, 8, '#24161255')
-  // Tall planter with vertical fluting and a brass rim.
-  shape(c, [[-31, 9], [31, 9], [25, 65], [-25, 65]], palette.tealDark, ink, 3)
-  for (let x = -21; x <= 21; x += 10) stroke(c, '#b5d3b8', 2, [x, 16], [x * 0.76, 57])
-  box(c, -35, 3, 70, 14, 4, palette.gold, ink, 2.5)
-  box(c, -29, 7, 58, 5, 2, palette.walnutDark, ink, 1.4)
-  // Broad, pointed leaves read clearly from a room-level camera.
-  for (const [x, y, r, tint] of [
-    [-23, 2, -0.55, palette.sageDark], [-11, -17, -0.28, palette.sage], [0, -30, 0, palette.tealDark],
-    [13, -17, 0.32, palette.sage], [25, 3, 0.58, palette.sageDark], [-3, -4, -0.08, palette.sageLight],
-  ] as const) {
-    local(c, x, y, 1, r)
-    shape(c, [[0, 8], [-18, -16, -13, -45, 0, -57], [15, -40, 20, -14, 0, 8]], tint, ink, 2.2)
-    stroke(c, '#c0d2b1', 1.7, [0, 3], [0, -38])
+function plant(c: Ctx, b: Box3D) {
+  const base = pt3(b, 0.5, 0.58, 0)
+  const rim = pt3(b, 0.5, 0.58, 1)
+  const s = scaleAtV(b, 0.58)
+  const spanW = Math.min(b.fr[0] - b.fl[0], 190 * s)
+  const potW = Math.max(24 * s, Math.min(spanW * 0.4, 48 * s))
+  const potH = Math.max(24 * s, base[1] - rim[1])
+  const cx = base[0]
+  const baseY = base[1]
+  const rimY = baseY - potH
+  const leafScale = Math.max(0.65, Math.min(1.25, potW / 32))
+
+  // Back lush broadleaf fronds rising cleanly above the planter into headroom.
+  const backLeaves: Array<[number, number, number, number, string]> = [
+    [-16, -2, -0.78, 56, '#2d554a'],
+    [-6, -6, -0.34, 76, '#376558'],
+    [2, -8, 0.08, 82, '#3f7061'],
+    [12, -5, 0.46, 72, '#366356'],
+    [18, -1, 0.84, 54, '#2e574c'],
+  ]
+  for (const [dx, dy, ang, len, tint] of backLeaves) {
+    local(c, cx + dx * leafScale, rimY + dy * leafScale, leafScale, ang)
+    shape(c, [[0, 6], [-17, -len * 0.34, -14, -len * 0.78, 0, -len], [15, -len * 0.72, 18, -len * 0.3, 0, 6]], tint, ink, 2)
+    stroke(c, '#8ab69d', 1.5, [0, 2], [0, -len * 0.76])
     c.restore()
   }
-  c.restore()
+
+  // Soil & back brass rim.
+  const rimRy = Math.max(7 * s, potW * ELLIPSE_RATIO * 0.52)
+  oval(c, cx, rimY, potW, rimRy, '#b5822a', ink, 2 * s)
+  oval(c, cx, rimY + 1, potW * 0.86, rimRy * 0.78, '#3a2218', ink, 1.4 * s)
+
+  // Vertically ribbed peacock-teal ceramic planter seated strictly on baseY.
+  shape(
+    c,
+    [
+      [cx - potW * 0.94, rimY + 2],
+      [cx - potW * 1.02, rimY + potH * 0.42, cx - potW * 0.78, baseY - 3],
+      [cx, baseY + rimRy * 0.65, cx + potW * 0.78, baseY - 3],
+      [cx + potW * 1.02, rimY + potH * 0.42, cx + potW * 0.94, rimY + 2],
+      [cx, rimY + rimRy, cx - potW * 0.94, rimY + 2],
+    ],
+    gradient(c, rimY, baseY, '#43797b', '#2f5e61', '#1f3f43'),
+    ink,
+    2.3 * s,
+  )
+  for (const frac of [-0.62, -0.22, 0.22, 0.62]) {
+    stroke(c, 'rgba(20,38,42,0.52)', 1.4 * s, [cx + frac * potW * 0.9, rimY + 6 * s], [cx + frac * potW * 0.72, baseY - 3 * s])
+  }
+  // Antique brass front lip & foot ring.
+  shape(
+    c,
+    [
+      [cx - potW * 1.02, rimY],
+      [cx, rimY + rimRy * 1.06, cx + potW * 1.02, rimY],
+      [cx + potW * 0.96, rimY + 7 * s],
+      [cx, rimY + rimRy * 1.06 + 7 * s, cx - potW * 0.96, rimY + 7 * s],
+    ],
+    gradient(c, rimY, rimY + 12 * s, '#f2d586', palette.gold, '#9b6e24'),
+    ink,
+    1.9 * s,
+  )
+
+  // Foreground drooping leaves overlapping the front brass rim.
+  for (const [dx, dy, ang, len, tint] of [
+    [-14, 1, -1.06, 52, '#538773'],
+    [0, 3, -0.14, 58, '#629780'],
+    [14, 2, 1.04, 50, '#508470'],
+  ] as const) {
+    local(c, cx + dx * leafScale, rimY + dy * leafScale, leafScale, ang)
+    shape(c, [[0, 5], [-14, -len * 0.34, -12, -len * 0.78, 0, -len], [13, -len * 0.72, 15, -len * 0.3, 0, 5]], tint, ink, 1.9)
+    stroke(c, '#a6d0b8', 1.4, [0, 1], [0, -len * 0.72])
+    c.restore()
+  }
 }
 
-function carton(c: Ctx, w: number, h: number) {
-  const depth = Math.min(13, h * 0.18)
-  box(c, 0, depth, w, h - depth, 4, palette.walnut, ink, 2.8)
-  box(c, 3, depth + 4, w - 6, h - depth - 8, 2, palette.walnutLight, '#5d3324', 1.5)
-  // Open top flap gives the box a shallow perspective.
-  shape(c, [[0, depth], [w * 0.16, 0], [w * 0.84, 0], [w, depth]], '#d69757', ink, 2.5)
-  stroke(c, '#f2c27d', 1.6, [w * 0.16, 4], [w * 0.84, 4])
-  // Leather belt and brass buckle on the front face.
-  box(c, w * 0.43, depth, w * 0.14, h - depth, 1, palette.walnutDark, ink, 1.4)
-  box(c, w * 0.45, h * 0.52, w * 0.1, h * 0.18, 2, palette.gold, ink, 1.6)
-  box(c, w * 0.475, h * 0.565, w * 0.05, h * 0.08, 1, palette.walnutDark, ink, 1)
-  stroke(c, '#efc27f', 1.4, [8, h - 9], [w - 8, h - 9])
+function drawSingleCarton(c: Ctx, b: Box3D, u0: number, u1: number, v0: number, v1: number, z1 = 1) {
+  const s = b.sFront
+  drawPrism(c, b, {
+    u0, u1, v0, v1, z0: 0, z1,
+    front: '#b97b43', frontDark: '#8c5529',
+    top: '#dba164', topDark: '#c78c4e',
+    side: '#8c5529', sideDark: '#643919',
+    highlight: 'rgba(248,224,180,0.45)',
+    hatchFront: true,
+  })
+  // Center packing tape seam across top and down the front face.
+  const uMid = (u0 + u1) * 0.5
+  const tapeW = (u1 - u0) * 0.14
+  shape(c, topQuad(b, uMid - tapeW, uMid + tapeW, v0, v1, z1 + 0.005), '#d4b483', ink, 1.4 * s)
+  shape(c, frontQuad(b, uMid - tapeW, uMid + tapeW, z1 * 0.58, z1, v1), '#c5a16e', ink, 1.4 * s)
+  // Leather strap & brass buckle around the front box.
+  const strapW = (u1 - u0) * 0.08
+  shape(c, frontQuad(b, uMid - strapW, uMid + strapW, 0, z1 * 0.98, v1), palette.walnutDark, ink, 1.3 * s)
+  const bp = pt3(b, uMid, v1, z1 * 0.45)
+  box(c, bp[0] - 6 * s, bp[1] - 5 * s, 12 * s, 10 * s, 2, palette.gold, ink, 1.4 * s)
+  // Paper shipping label on left corner.
+  if (u1 - u0 > 0.35) {
+    const lp = quadBounds(frontQuad(b, u0 + (u1 - u0) * 0.1, u0 + (u1 - u0) * 0.34, z1 * 0.55, z1 * 0.84, v1))
+    if (lp.w > 10 && lp.h > 8) box(c, lp.x, lp.y, lp.w, lp.h, 1.5, paper, ink, 1.1)
+  }
 }
 
-function shelf(c: Ctx, w: number, h: number, style: string) {
-  box(c, 0, 0, w, h, 7, palette.walnutDark, ink, 3)
-  box(c, 0, -6, w, h - 6, 7, palette.walnutLight, ink, 2.5)
-  box(c, 7, 1, w - 14, h - 19, 4, '#593126', palette.gold, 1.5)
-  const tall = h > w
-  local(c, w / 2, h / 2 - 9, 1, tall ? Math.PI / 2 : 0)
-  const length = (tall ? h : w) - 17
-  const depth = (tall ? w : h) - 21
-  if (style === 'dishes') {
-    const count = Math.max(1, Math.floor(length / 46))
-    for (let i = 0; i < count; i++) {
-      const x = ((i + 0.5) / count - 0.5) * length
-      const r = Math.min(26, length / count / 2, depth / 2)
-      oval(c, x, 2, r, r * 0.92, palette.tealDark, ink, 1.8)
-      oval(c, x, -2, r, r * 0.92, palette.cream, ink, 1.8)
-      oval(c, x, -2, r * 0.72, r * 0.66, palette.creamWarm, palette.teal, 1.6)
-      if (i % 2 === 0) itemIcon(c, 'berry', x, -1, 0.65)
-    }
+function carton(c: Ctx, b: Box3D) {
+  if (b.cols >= 6 && b.cols >= b.rows * 1.4) {
+    drawSingleCarton(c, b, 0, 0.5, 0.04, 0.96, 0.92)
+    drawSingleCarton(c, b, 0.5, 1, 0, 1, 1.0)
+  } else if (b.rows >= 6 && b.rows >= b.cols * 1.4) {
+    drawSingleCarton(c, b, 0.04, 0.96, 0, 0.5, 1.0)
+    drawSingleCarton(c, b, 0, 1, 0.5, 1, 0.88)
   } else {
-    const blocks = style === 'blocks'
-    const n = Math.round(length / (blocks ? 40 : 19))
-    const breadth = length / n
-    for (let i = 0; i < n; i++) {
-      const x = i * breadth - length / 2
-      const y = -depth / 2 + (i * 5) % 9
-      const tint = [palette.teal, palette.terracotta, palette.gold, '#9a7770'][i % 4]
-      // Upright spines with a single brass title line.
-      box(c, x + 1, y, breadth - 2, depth / 2 - y, 2, tint, ink, 1.5)
-      if (blocks) {
-        box(c, x + 4, y + 5, breadth - 8, depth / 2 - y - 10, 2, '', palette.gold, 1.2)
-        text(c, 'ABC'[i % 3], x + breadth / 2, 2, 23, paper, 'center', ink, 2)
-      } else {
-        stroke(c, palette.creamWarm, 1.5, [x + breadth / 2, y + 7], [x + breadth / 2, depth / 2 - 8])
+    drawSingleCarton(c, b, 0, 1, 0, 1, 1.0)
+  }
+}
+
+function shelf(c: Ctx, b: Box3D, style: string) {
+  const s = b.sFront
+  const verticalShelf = b.rows > b.cols
+  drawPrism(c, b, {
+    z0: 0, z1: 0.94,
+    front: palette.walnut, frontDark: palette.walnutDark,
+    top: palette.walnutLight, topDark: palette.walnut,
+    side: palette.walnutDark, sideDark: '#331c12',
+  })
+  drawPrism(c, b, {
+    u0: -0.02, u1: 1.02, v0: -0.02, v1: 1.02, z0: 0.92, z1: 1.0,
+    front: palette.walnutDark, top: palette.walnutLight, topDark: palette.walnut, side: '#331c12',
+    highlight: 'rgba(244,218,166,0.45)',
+  })
+  drawTopGrain(c, b, 0.03, 0.97, 0.04, 0.96, 1.0, 2)
+  const tiers = style === 'books' ? 3 : 2
+  const dz = 0.78 / tiers
+  if (b.cheek !== 0) {
+    if (verticalShelf) {
+      for (let tier = 0; tier < tiers; tier++) {
+        const z0 = 0.1 + tier * dz + 0.025
+        const z1 = 0.1 + (tier + 1) * dz - 0.03
+        drawSidePanelInset(c, b, 0.08, 0.92, z0, z1, '#3d2119', ink, 1.5)
+        const uSide = b.cheek > 0 ? 1 : 0
+        const dividers = Math.max(3, Math.min(7, b.rows))
+        for (let d = 1; d < dividers; d++) {
+          const v = 0.08 + (0.84 * d) / dividers
+          stroke(c, '#d9a84e', 1.3 * s, pt3(b, uSide, v, z0 + 0.02), pt3(b, uSide, v, z1 - 0.02))
+        }
+      }
+    } else {
+      drawSidePanelInset(c, b, 0.14, 0.86, 0.12, 0.84, '', '#d9a84e', 1.2)
+    }
+  }
+
+  for (let tier = 0; tier < tiers; tier++) {
+    const z0 = 0.1 + tier * dz + 0.02
+    const z1 = 0.1 + (tier + 1) * dz - 0.03
+    const bay = quadBounds(frontQuad(b, 0.07, 0.93, z0, z1, 1))
+    if (bay.w < 14 || bay.h < 10) continue
+    box(c, bay.x, bay.y, bay.w, bay.h, 2, '#3d2119', ink, 1.6)
+    if (style === 'dishes') {
+      const count = Math.max(2, Math.min(6, Math.floor(bay.w / (24 * s))))
+      const step = bay.w / count
+      for (let i = 0; i < count; i++) {
+        const px = bay.x + (i + 0.5) * step
+        const py = bay.y + bay.h * 0.54
+        const r = Math.min(step * 0.4, bay.h * 0.42)
+        oval(c, px, py, r, r, palette.cream, ink, 1.5)
+        oval(c, px, py, r * 0.68, r * 0.68, palette.creamWarm, palette.teal, 1.2)
+      }
+    } else if (style === 'blocks') {
+      const count = Math.max(2, Math.min(5, Math.floor(bay.w / (22 * s))))
+      const bw = (bay.w - 6) / count
+      for (let i = 0; i < count; i++) {
+        const tint = [palette.teal, palette.terracotta, palette.gold, palette.sage][(i + tier) % 4]
+        const bx = bay.x + 3 + i * bw
+        const bh = Math.min(bay.h - 4, bw * 0.95)
+        const by = bay.y + bay.h - bh - 2
+        box(c, bx + 1, by, bw - 2, bh, 2, tint, ink, 1.4)
+        if (bw > 16) text(c, 'ABC'[(i + tier) % 3], bx + bw * 0.5, by + bh * 0.52, Math.min(13, bw * 0.55), paper, 'center', ink, 1.5)
+      }
+    } else {
+      const count = Math.max(3, Math.min(12, Math.floor(bay.w / (10 * s))))
+      const bw = (bay.w - 4) / count
+      for (let i = 0; i < count; i++) {
+        const tint = [palette.tealDark, palette.terracotta, palette.goldDeep, '#7c5347', palette.sageDark][(i + tier * 2) % 5]
+        const topOff = ((i * 7 + tier * 3) % 4) * (bay.h * 0.06)
+        const bx = bay.x + 2 + i * bw
+        box(c, bx + 0.5, bay.y + 2 + topOff, Math.max(3, bw - 1), bay.h - 4 - topOff, 1, tint, ink, 1.1)
+        stroke(c, palette.creamWarm, 1, [bx + bw * 0.5, bay.y + 5 + topOff], [bx + bw * 0.5, bay.y + bay.h - 5])
       }
     }
   }
-  c.restore()
+  if (style === 'dishes') {
+    const p = pt3(b, 0.5, 0.5, 1.0)
+    oval(c, p[0], p[1] - 2 * s, 16 * s, 6 * s, palette.cream, ink, 1.6 * s)
+    itemIcon(c, 'berry', p[0], p[1] - 6 * s, 0.65 * s)
+  } else if (style === 'blocks') {
+    const p = pt3(b, 0.5, 0.5, 1.0)
+    itemIcon(c, 'block', p[0], p[1] - 6 * s, 0.8 * s)
+  }
 }
 
-export function luggage(c: Ctx, w: number, h: number, red = false, open = false) {
+function drawSingleLuggage(c: Ctx, b: Box3D, u0: number, u1: number, v0: number, v1: number, z1: number, red: boolean, open: boolean) {
   const base = red ? palette.burgundy : palette.walnut
   const light = red ? palette.terracotta : palette.walnutLight
-  const band = palette.walnutDark
-  box(c, w / 2 - 28, -8, 56, 22, 7, band, ink, 2.5)
-  inkBox(c, 0, 5, w, h - 5, 7, base, ink, 3)
-  inkBox(c, 0, 0, w, h - 14, 7, open ? ink : gradient(c, 0, h, light, base), ink, 2.5)
-  hatch(c, 6, h - 24, w - 12, 10, 6, 'rgba(31,23,21,0.16)', -0.5)
-  box(c, 7, 7, w - 14, h - 28, 5, '', 'rgba(245,235,216,0.48)', 1.5)
-  for (const x of [0.2 * w, 0.8 * w]) {
-    box(c, x - 7, 0, 14, h - 2, 3, band, ink, 1.7)
-    box(c, x - 13, h - 36, 26, 21, 5, gold, ink, 2)
-    box(c, x - 8, h - 31, 16, 11, 2, band, ink, 1.5)
+  const dark = red ? palette.burgundyDeep : palette.walnutDark
+  const s = b.sFront
+
+  drawPrism(c, b, {
+    u0, u1, v0, v1, z0: 0, z1,
+    front: base, frontDark: dark,
+    top: open ? '#2a1815' : light,
+    topDark: open ? '#1a0f0e' : base,
+    side: dark, sideDark: '#2c1710',
+    highlight: 'rgba(248,224,188,0.4)',
+    hatchFront: true,
+  })
+  // Two leather luggage straps wrapping seamlessly over top & front faces.
+  for (const frac of [0.22, 0.78]) {
+    const su = u0 + (u1 - u0) * frac
+    const hw = (u1 - u0) * 0.045
+    shape(c, topQuad(b, su - hw, su + hw, v0, v1, z1 + 0.005), palette.walnutDark, ink, 1.3 * s)
+    shape(c, frontQuad(b, su - hw, su + hw, 0, z1, v1), palette.walnutDark, ink, 1.4 * s)
+    const bp = pt3(b, su, v1, z1 * 0.45)
+    box(c, bp[0] - 5.5 * s, bp[1] - 5 * s, 11 * s, 10 * s, 2, gold, ink, 1.4 * s)
   }
-  local(c, w / 2, h * 0.43, Math.min(1.7, w / 140, h / 100), -0.19)
-  box(c, -26, -18, 52, 36, 4, paper, ink, 2)
-  paw(c, -8, 0, 0.84, palette.terracottaDark)
-  for (const y of [-8, -2, 4]) stroke(c, palette.walnut, 2, [7, y], [18, y])
+  // Arched carrying handle centered on top.
+  const hm = pt3(b, (u0 + u1) * 0.5, (v0 + v1) * 0.5, z1)
+  local(c, hm[0], hm[1], Math.min(1.05, s))
+  shape(c, [[-14, 0], [-12, -11, 12, -11, 14, 0]], '', ink, 5)
+  shape(c, [[-14, 0], [-12, -11, 12, -11, 14, 0]], '', palette.walnutDark, 2.4)
   c.restore()
+  // Vintage parchment luggage sticker on front face.
+  const tag = pt3(b, (u0 + u1) * 0.5, v1, z1 * 0.52)
+  if ((b.fr[0] - b.fl[0]) * (u1 - u0) > 60) {
+    local(c, tag[0], tag[1], Math.min(0.85, s * 0.8), -0.14)
+    box(c, -16, -11, 32, 22, 3, paper, ink, 1.6)
+    paw(c, -5, 0, 0.52, palette.terracottaDark)
+    c.restore()
+  }
 }
 
-export function serviceDesk(c: Ctx, w: number, h: number, site: Site, open: boolean, locker: boolean) {
+export function luggage(c: Ctx, b: Box3D, red = false, open = false) {
+  if (b.cols >= 8) {
+    drawSingleLuggage(c, b, 0, 0.54, 0.06, 0.96, 1.0, red, open)
+    drawSingleLuggage(c, b, 0.54, 1, 0.02, 1, 0.82, !red, false)
+  } else if (b.rows >= 6 && b.rows > b.cols) {
+    drawSingleLuggage(c, b, 0.04, 0.96, 0, 0.52, 1.0, red, open)
+    drawSingleLuggage(c, b, 0, 1, 0.52, 1, 0.82, !red, false)
+  } else {
+    drawSingleLuggage(c, b, 0, 1, 0, 1, 1.0, red, open)
+  }
+}
+
+export function serviceDesk(c: Ctx, b: Box3D, site: Site, open: boolean, locker: boolean) {
   const newsstand = site.id === 'W1'
   const trim = locker ? palette.gold : palette.tealLight
   const base = newsstand ? palette.walnutDark : '#3b535e'
   const top = newsstand ? palette.tealDark : palette.teal
-  inkBox(c, 0, 0, w, h, 10, base, ink, 3.6)
-  inkBox(c, 2, -5, w - 4, h * 0.72, 10, gradient(c, 0, h, top, base), ink, 3.6)
-  box(c, 12, 4, w - 24, h * 0.72 - 20, 6, '', trim, 2)
-  inkBox(c, 11, h * 0.72, w - 22, h * 0.28 - 8, 6, open ? '#2a1d1a' : palette.walnut, ink, 2.8)
-  if (!open) box(c, w / 2 - 34, h * 0.85 - 8, 68, 12, 5, trim, ink, 2)
-  local(c, w / 2, h * 0.35 - 5, Math.min(w / 270, h / 150))
-  if (newsstand) {
-    // Old-town newspaper kiosk with a striped canopy and ticket window.
-    box(c, -w * 0.43, -h * 0.2, w * 0.86, h * 0.22, 3, palette.terracotta, ink, 2.2)
-    for (let i = -3; i <= 3; i++) {
-      shape(c, [[i * 22 - 12, -h * 0.19], [i * 22 + 3, -h * 0.19], [i * 22 + 13, 0], [i * 22 - 3, 0]], i % 2 ? palette.cream : palette.terracottaDark, ink, 1.1)
-    }
-    box(c, -w * 0.32, h * 0.04, w * 0.64, h * 0.28, 3, palette.tealDark, ink, 2)
-    box(c, -w * 0.25, h * 0.1, w * 0.5, h * 0.12, 1, palette.creamWarm, ink, 1.3)
-    for (let i = -2; i <= 2; i++) box(c, i * 17 - 5, h * 0.1, 10, h * 0.12, 1, i % 2 ? palette.terracotta : palette.teal, ink, 1)
-    text(c, '报  刊', 0, h * 0.42, Math.min(17, w / 7), palette.gold, 'center', ink, 1.5)
-  } else if (locker) {
-    oval(c, 0, 0, 36, 36, base, trim, 3)
-    for (let i = 0; i < 8; i++) {
-      local(c, 0, 0, 1, i * tau / 8)
-      stroke(c, trim, 4, [24, 0], [31, 0])
-      c.restore()
-    }
-    oval(c, 0, 0, 18, 18, top, ink, 3)
-    stroke(c, paper, 4, [0, 0], [8, -9])
-  } else {
-    box(c, -76, -25, 152, 50, 7, '#24334b', ink, 2)
-    text(c, site.name, 0, 1, 23, trim, 'center', '', 0, 138)
+  const s = b.sFront
+
+  drawPrism(c, b, {
+    z0: 0, z1: 1.0,
+    front: base, frontDark: '#23343c',
+    top, topDark: base,
+    side: '#263840', sideDark: '#19252b',
+    highlight: 'rgba(204,234,230,0.35)',
+    hatchFront: true,
+  })
+  if (b.cheek !== 0) drawSidePanelInset(c, b, 0.14, 0.86, 0.14, 0.86, '', trim, 1.3)
+
+  // Lower searchable drawer bay.
+  const drawer = quadBounds(frontQuad(b, 0.08, 0.92, 0.06, 0.28, 1))
+  inkBox(c, drawer.x, drawer.y, drawer.w, drawer.h, 4, open ? '#221614' : palette.walnut, ink, 2)
+  if (!open && drawer.w > 28) {
+    box(c, drawer.x + drawer.w * 0.5 - Math.min(24 * s, drawer.w * 0.22), drawer.y + drawer.h * 0.5 - 4 * s, Math.min(48 * s, drawer.w * 0.44), 8 * s, 3, trim, ink, 1.5)
   }
+
+  const upper = quadBounds(frontQuad(b, 0.08, 0.92, 0.34, 0.92, 1))
+  if (newsstand) {
+    // Striped vintage awning overhanging the top front edge.
+    const stripes = 6
+    for (let i = 0; i < stripes; i++) {
+      const u0 = i / stripes
+      const u1 = (i + 1) / stripes
+      shape(
+        c,
+        [pt3(b, u0, 0.2, 1.18), pt3(b, u1, 0.2, 1.18), pt3(b, u1, 1.14, 0.92), pt3(b, u0, 1.14, 0.92)],
+        i % 2 ? palette.cream : palette.terracotta,
+        ink,
+        1.5 * s,
+      )
+    }
+    box(c, upper.x + 6, upper.y + 8, Math.max(8, upper.w - 12), Math.max(8, upper.h * 0.58), 3, palette.tealDark, ink, 1.8)
+    text(c, '报  刊', upper.x + upper.w * 0.5, upper.y + upper.h * 0.84, Math.min(15 * s, upper.w * 0.16), palette.gold, 'center', ink, 1.4)
+  } else if (locker) {
+    const cx = upper.x + upper.w * 0.5
+    const cy = upper.y + upper.h * 0.5
+    const r = Math.max(10, Math.min(upper.w, upper.h) * 0.38)
+    oval(c, cx, cy, r, r, base, trim, 2.5 * s)
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * tau) / 8
+      stroke(c, trim, 2.6 * s, [cx + Math.cos(ang) * r * 0.62, cy + Math.sin(ang) * r * 0.62], [cx + Math.cos(ang) * r * 0.88, cy + Math.sin(ang) * r * 0.88])
+    }
+    oval(c, cx, cy, r * 0.45, r * 0.45, top, ink, 2 * s)
+    stroke(c, paper, 2.4 * s, [cx, cy], [cx + r * 0.25, cy - r * 0.25])
+  } else {
+    const signW = Math.min(upper.w * 0.86, 130 * s)
+    const signH = Math.min(upper.h * 0.62, 34 * s)
+    const cx = upper.x + upper.w * 0.5
+    const cy = upper.y + upper.h * 0.5
+    box(c, cx - signW * 0.5, cy - signH * 0.5, signW, signH, 5, '#24334b', ink, 1.8)
+    text(c, site.name, cx, cy + 1, Math.max(11, Math.min(18 * s, signH * 0.55)), trim, 'center', '', 0, signW - 10)
+  }
+}
+
+function pipes(c: Ctx, b: Box3D) {
+  const s = b.sFront
+  const alongV = b.rows > b.cols
+  // Steel support saddle plinth under pipes.
+  drawPrism(c, b, {
+    z0: 0, z1: 0.28,
+    front: '#263447', frontDark: '#1b2535',
+    top: '#384c60', side: '#1d263a',
+  })
+  // Pipe barrels running along the longer axis in true perspective.
+  const count = alongV ? Math.max(1, Math.min(3, Math.round(b.cols / 2.2))) : Math.max(1, Math.min(3, Math.round(b.rows / 2.2)))
+  for (let i = 0; i < count; i++) {
+    const f0 = i / count + 0.05 / count
+    const f1 = (i + 1) / count - 0.05 / count
+    drawPrism(c, b, {
+      u0: alongV ? f0 : 0.02,
+      u1: alongV ? f1 : 0.98,
+      v0: alongV ? 0.02 : f0,
+      v1: alongV ? 0.98 : f1,
+      z0: 0.24,
+      z1: 0.96,
+      front: '#517890', frontDark: '#263348',
+      top: '#91bbc0', topDark: '#517890',
+      side: '#375365', sideDark: '#1d263a',
+      highlight: 'rgba(220,242,245,0.45)',
+    })
+    // Flanged steel pipe collars.
+    for (const cPos of [0.16, 0.84]) {
+      drawPrism(c, b, {
+        u0: alongV ? f0 - 0.02 : cPos - 0.04,
+        u1: alongV ? f1 + 0.02 : cPos + 0.04,
+        v0: alongV ? cPos - 0.04 : f0 - 0.02,
+        v1: alongV ? cPos + 0.04 : f1 + 0.02,
+        z0: 0.2,
+        z1: 1.04,
+        front: '#375365', top: '#7e949f', side: '#233447',
+        weight: 1.8,
+      })
+    }
+    // Circular pipe end-cap on front face when pipes run along V.
+    if (alongV) {
+      const cap = pt3(b, (f0 + f1) * 0.5, 0.98, 0.6)
+      const r = Math.max(6, Math.min(18 * s, ((b.fr[0] - b.fl[0]) * (f1 - f0)) * 0.36))
+      oval(c, cap[0], cap[1], r, r, '#2d4456', ink, 2 * s)
+      oval(c, cap[0], cap[1], r * 0.55, r * 0.55, '#192533', '#7e949f', 1.4 * s)
+    }
+  }
+  // Red industrial valve wheel mounted atop the center pipe.
+  const vp = pt3(b, 0.5, 0.5, 1.05)
+  const vs = scaleAtV(b, 0.5)
+  local(c, vp[0], vp[1] - 4 * vs, vs)
+  oval(c, 0, 0, 16, 9, '#642e32', ink, 2.4)
+  stroke(c, '#f87142', 4, [-14, 0], [14, 0])
+  stroke(c, '#f87142', 3.4, [0, -8], [0, 8])
+  oval(c, 0, 0, 15, 8, '', '#ff8558', 3.6)
+  oval(c, 0, 0, 4.5, 3, gold, ink, 1.5)
   c.restore()
 }
 
-function pipes(c: Ctx, w: number, h: number) {
-  if (h > w) {
-    c.translate(w, 0)
-    c.rotate(Math.PI / 2)
-  }
-  const length = Math.max(w, h)
-  const depth = Math.min(w, h)
-  const count = Math.max(1, Math.round(depth / 72))
-  const d = depth / count
-  box(c, 0, 0, length, depth, 8, '#263447', '#1d263a', 3)
-  for (let i = 0; i < count; i++) {
-    const y = i * d
-    const fill = gradient(c, y, y + d, '#45657c', '#91bbc0', '#517890', '#263348')
-    box(c, 2, y + 2, length - 4, d - 4, 6, fill, '#263447', 3)
-    for (const x of [8, length - 30]) {
-      box(c, x, y, 22, d, 5, '#375365', '#1d263a', 3)
-      box(c, x + 4, y + 5, 14, d * 0.56, 4, '#7e949f')
-      oval(c, x + 11, y + 12, 4, 4, '#ffcb68', '#253349', 1.5)
-    }
-    if (!i && length > 110) {
-      const x = length / 2
-      const mid = y + d / 2
-      oval(c, x, mid, 20, 20, '#642e32', ink, 3)
-      for (const angle of [0, Math.PI / 2]) {
-        local(c, x, mid, 1, angle)
-        stroke(c, '#f87142', 5, [-19, 0], [19, 0])
-        c.restore()
-      }
-      oval(c, x, mid, 19, 19, '', '#ff8558', 5)
-      oval(c, x, mid, 6, 6, gold, ink)
-    }
-  }
-}
-
-/** Draw a single hand-inked occluder in local top-left coordinates. */
-export function drawProp(c: Ctx, style: string, w: number, h: number) {
-  if (style === 'plant') plant(c, w, h)
-  else if (style === 'carton') carton(c, w, h)
-  else if (style === 'pipe') pipes(c, w, h)
-  else if (style === 'luggage') luggage(c, w, h)
-  else shelf(c, w, h, style)
+/** Draw a single hand-inked 2.5D occluder in local Box3D coordinates. */
+export function drawProp(c: Ctx, style: string, b: Box3D) {
+  if (style === 'plant') plant(c, b)
+  else if (style === 'carton') carton(c, b)
+  else if (style === 'pipe') pipes(c, b)
+  else if (style === 'luggage') luggage(c, b)
+  else shelf(c, b, style)
 }
 
 export function teeth(c: Ctx, x: number, y: number, scale = 1) {

@@ -85,13 +85,16 @@ export function missionInRoom(c: Ctx, run: Run, view: RoomView, time: number) {
     const wave = Math.sin(time * 3)
     if ('kind' in point) {
       local(c, x, y, scale)
-      oval(c, 0, 9, 27, 14, '#49273580', gold, 2.8)
-      itemIcon(c, point.kind, 0, -3 + 3 * wave, 1.2)
-      spark(c, 23, -16, 6 + 2 * wave)
+      oval(c, 0, 12, 31, 13, 'rgba(31,23,21,0.38)')
+      oval(c, 0, 10, 27, 11.5, 'rgba(236,192,102,0.24)', gold, 2.4)
+      oval(c, 0, 10, 20, 8, 'rgba(245,235,216,0.26)', ink, 1.2)
+      itemIcon(c, point.kind, 0, -5 + 3 * wave, 1.24)
+      spark(c, 22, -18, 6 + 1.8 * wave, '#fff2c4')
+      spark(c, -21, -12, 4 + 1.2 * wave, gold)
       const labelY = distance(run.pos, point.at) < 3 ? (view.footY - y) / scale + 51 : -55
-      box(c, -59, labelY - 17, 118, 34, 12, dark, gold, 2)
+      inkBox(c, -61, labelY - 17, 122, 34, 8, palette.cream, ink, 2.4)
       pin(c, -40, labelY, i + 1, false)
-      text(c, items[point.kind].name, 14, labelY, 16, paper)
+      text(c, items[point.kind].name, 14, labelY, 16, ink)
       c.restore()
     } else {
       const ring = view.ring(point.at, tuning.guardRadius)

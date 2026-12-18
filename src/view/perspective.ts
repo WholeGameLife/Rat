@@ -10,6 +10,134 @@ export const rowStep = 35
 export const perspectiveK = 0.024
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
+export type Box3D = {
+  x: number
+  y: number
+  w: number
+  h: number
+  cols: number
+  rows: number
+  sBack: number
+  sFront: number
+  rise: number
+  elevBack: number
+  elevFront: number
+  bl: Vec
+  br: Vec
+  fl: Vec
+  fr: Vec
+  tbl: Vec
+  tbr: Vec
+  tfl: Vec
+  tfr: Vec
+  cheek: -1 | 0 | 1
+}
+
+export const lerpPt = (a: Vec, b: Vec, t: number): Vec => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+]
+
+export function bilerp(bl: Vec, br: Vec, fl: Vec, fr: Vec, u: number, v: number): Vec {
+  return lerpPt(lerpPt(bl, br, u), lerpPt(fl, fr, u), v)
+}
+
+export function scaleAtV(box: Box3D, v: number) {
+  return box.sBack + (box.sFront - box.sBack) * v
+}
+
+export function pt3(box: Box3D, u: number, v: number, z: number): Vec {
+  const base = bilerp(box.bl, box.br, box.fl, box.fr, u, v)
+  if (z === 0) return base
+  const top = bilerp(box.tbl, box.tbr, box.tfl, box.tfr, u, v)
+  return lerpPt(base, top, z)
+}
+
+export function frontQuad(box: Box3D, u0: number, u1: number, z0: number, z1: number, v = 1): Vec[] {
+  return [
+    pt3(box, u0, v, z1),
+    pt3(box, u1, v, z1),
+    pt3(box, u1, v, z0),
+    pt3(box, u0, v, z0),
+  ]
+}
+
+export function topQuad(box: Box3D, u0: number, u1: number, v0: number, v1: number, z = 1): Vec[] {
+  return [
+    pt3(box, u0, v0, z),
+    pt3(box, u1, v0, z),
+    pt3(box, u1, v1, z),
+    pt3(box, u0, v1, z),
+  ]
+}
+
+export function sideQuad(box: Box3D, side: -1 | 1, v0: number, v1: number, z0: number, z1: number): Vec[] {
+  const u = side > 0 ? 1 : 0
+  return side > 0
+    ? [
+        pt3(box, u, v1, z1),
+        pt3(box, u, v0, z1),
+        pt3(box, u, v0, z0),
+        pt3(box, u, v1, z0),
+      ]
+    : [
+        pt3(box, u, v0, z1),
+        pt3(box, u, v1, z1),
+        pt3(box, u, v1, z0),
+        pt3(box, u, v0, z0),
+      ]
+}
+
+export function projectBox(view: RoomView, rect: Point, rise: number, headroom = 0): Box3D {
+  const [l, t, r, b] = rect
+  const cols = r - l + 1
+  const rows = b - t + 1
+  const back = t - 0.5
+  const front = b + 0.32
+  const sBack = view.scaleAt(back)
+  const sFront = view.scaleAt(front)
+  const BL = view.project(l - 0.5, back)
+  const BR = view.project(r + 0.5, back)
+  const FL = view.project(l - 0.5, front)
+  const FR = view.project(r + 0.5, front)
+  const elevBack = rise * sBack
+  const elevFront = rise * sFront
+  const TBL: Vec = [BL[0], BL[1] - elevBack]
+  const TBR: Vec = [BR[0], BR[1] - elevBack]
+  const TFL: Vec = [FL[0], FL[1] - elevFront]
+  const TFR: Vec = [FR[0], FR[1] - elevFront]
+  const pad = Math.max(8 * sFront, 6)
+  const x = Math.min(BL[0], FL[0]) - pad
+  const maxX = Math.max(BR[0], FR[0]) + pad
+  const y = Math.min(TBL[1], TFL[1]) - headroom * Math.max(sBack, sFront) - pad
+  const maxY = Math.max(FL[1], FR[1]) + Math.max(12 * sFront, pad)
+  const shift = (p: Vec): Vec => [p[0] - x, p[1] - y]
+  const midX = view.width / 2
+  const cheek: -1 | 0 | 1 = BR[0] < midX - 4 ? 1 : BL[0] > midX + 4 ? -1 : 0
+  return {
+    x,
+    y,
+    w: Math.max(1, maxX - x),
+    h: Math.max(1, maxY - y),
+    cols,
+    rows,
+    sBack,
+    sFront,
+    rise,
+    elevBack,
+    elevFront,
+    bl: shift(BL),
+    br: shift(BR),
+    fl: shift(FL),
+    fr: shift(FR),
+    tbl: shift(TBL),
+    tbr: shift(TBR),
+    tfl: shift(TFL),
+    tfr: shift(TFR),
+    cheek,
+  }
+}
+
 const originRatio = 0.65
 const northWallMargin = 155
 const followRate = 7.5

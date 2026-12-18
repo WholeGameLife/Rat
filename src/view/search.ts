@@ -8,7 +8,7 @@ import type { Screen } from '../platform/host'
 import { hero } from './den'
 import { wornGear } from './gear'
 import {
-  box, coin, dark, fabrics, glow, gold, gradient, ink, inkBox, itemIcon, local, oval, pack, palette, paper,
+  box, coin, dark, fabrics, glow, gold, gradient, hatch, ink, inkBox, itemIcon, local, oval, pack, palette, paper,
   paperBackdrop, paw, spark, stroke, tau, text, type Ctx,
 } from './paint'
 import { mapButton, soundDial, vitals } from './status'
@@ -140,26 +140,31 @@ function stitches(c: Ctx, x: number, y: number, width: number, height: number, r
 
 function magnifier(c: Ctx, x: number, y: number, scale: number, angle = 0) {
   local(c, x, y, scale, angle)
-  stroke(c, '#f1fcff', 6, [4, 4], [15, 15])
-  oval(c, -5, -5, 11, 11, '#b2e8ff12', '#f1fcff', 3.5)
+  // Antique brass & walnut hand-inked magnifying glass.
+  stroke(c, ink, 8.2, [4.5, 4.5], [16.5, 16.5])
+  stroke(c, '#8c5533', 4.6, [5.5, 5.5], [16, 16])
+  stroke(c, '#cf8f5c', 1.5, [7, 6], [14.5, 13.5])
+  oval(c, 5.2, 5.2, 3.2, 3.2, gold, ink, 1.5)
+  oval(c, -4.5, -4.5, 12, 12, 'rgba(245,235,216,0.22)', ink, 4.8)
+  oval(c, -4.5, -4.5, 12, 12, '', gold, 2.4)
+  stroke(c, '#fff6df', 2, [-10.5, -6.5], [-8.5, -10.5, -3.5, -11])
   c.restore()
 }
 
 function concealed(c: Ctx, tile: Tile, active: boolean) {
-  const { x, y, width, height } = tile
-  // Clip one stripe pattern to the entire footprint, covering internal cell lines.
-  c.save()
-  box(c, x + 1, y + 1, width - 2, height - 2, 3, '#3c2924', active ? palette.tealLight : '#7b6156', active ? 2.5 : 1.6)
-  c.clip()
-  c.beginPath()
-  for (let dx = -height; dx < width; dx += 8) {
-    c.moveTo(x + dx, y + height)
-    c.lineTo(x + dx + height, y)
-  }
-  c.lineWidth = 2
-  c.strokeStyle = active ? '#5c4239' : '#4d362e'
-  c.stroke()
-  c.restore()
+  const { x, y, width, height, cx, cy } = tile
+  // Vintage cloth-wrapped mystery parcel with hand-inked hatching & twine cross.
+  const fill = active ? '#5a3d31' : '#452f27'
+  const rim = active ? gold : '#8d6f5d'
+  inkBox(c, x + 2, y + 2, width - 4, height - 4, 5, fill, ink, 2.2)
+  box(c, x + 4, y + 4, width - 8, height - 8, 3, '', rim, active ? 2 : 1.2)
+  hatch(c, x + 5, y + 5, width - 10, height - 10, 8, active ? 'rgba(229,181,75,0.14)' : 'rgba(245,235,216,0.08)', -0.68)
+  // Hemp twine cross tying the unrevealed bundle.
+  const twine = active ? '#e5c176' : '#8d6e58'
+  stroke(c, twine, 1.5, [x + 6, cy], [x + width - 6, cy])
+  stroke(c, twine, 1.5, [cx, y + 6], [cx, y + height - 6])
+  oval(c, cx, cy, 8, 8, active ? '#704938' : '#3a261f', twine, 1.5)
+  text(c, '?', cx, cy + 0.5, 13, active ? '#fbe5a2' : '#c9b39d')
 }
 
 function scanning(c: Ctx, tile: Tile, time: number) {
@@ -190,14 +195,26 @@ function gridLines(c: Ctx, tile: Tile, color: string) {
 
 function itemCard(c: Ctx, tile: Tile, item: Item, picked: boolean, rotated: boolean, pop = 0) {
   const { x, y, width, height, cx, cy } = tile
-  const [top, base, rim] = tiers[rarity(item.kind)]
-  box(c, x + 1, y + 1, width - 2, height - 2, 4, gradient(c, y, y + height, top, base), picked ? gold : rim, picked ? 3 : 1.5)
-  gridLines(c, tile, '#87432838')
+  const grade = rarity(item.kind)
+  const [top, base, rim] = tiers[grade]
+  inkBox(c, x + 2, y + 2, width - 4, height - 4, 5, gradient(c, y, y + height, top, base), picked ? gold : rim, picked ? 3 : 1.8)
+  hatch(c, x + 4, y + height - 16, width - 8, 12, 6, 'rgba(31,23,21,0.08)', -0.5)
+  gridLines(c, tile, '#8743282c')
+  if (grade >= 2) {
+    for (const [dx, dy] of [
+      [x + 8, y + 8],
+      [x + width - 8, y + 8],
+    ]) {
+      oval(c, dx, dy, 2.2, 2.2, grade === 3 ? gold : '#9c627e', ink, 1)
+    }
+  }
 
   // Reserve caption space symmetrically so the artwork shares the search marker's center.
   const showName = height >= 96 && width >= 54
   const iconSize = Math.min(width - 12, height - (showName ? 48 : 12), 88)
-  local(c, cx, cy, iconSize / 43 * (1 + 0.12 * pop), rotated ? tau / 4 : 0)
+  const iconScale = (iconSize / 43) * (1 + 0.12 * pop)
+  oval(c, cx, cy + iconSize * 0.28, iconSize * 0.34, iconSize * 0.11, 'rgba(31,23,21,0.16)')
+  local(c, cx, cy, iconScale, rotated ? tau / 4 : 0)
   itemIcon(c, item.kind, 0, 0)
   c.restore()
   if (showName) text(c, items[item.kind].name, cx, y + height - 15, 15, ink, 'center', '', 0, width - 12)
