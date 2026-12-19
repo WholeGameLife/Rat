@@ -12,7 +12,7 @@ export type Site = (typeof map.sites)[number]
 export type Exit = (typeof map.exits)[number]
 export type Point = readonly number[]
 export type Vec = [number, number]
-export const scenarios = ['entry', 'searchCheckpoint', 'checkpoint', 'treasure', 'sofa', 'sensors', 'hotelGate', 'hotelLobby', 'metroGate'] as const
+export const scenarios = ['entry', 'searchCheckpoint', 'checkpoint', 'treasure', 'sofa', 'sensors', 'kitchen', 'hotelGate', 'hotelLobby', 'metroGate'] as const
 export type Start = 'normal' | (typeof scenarios)[number]
 export const poolOf = (site: Site) => config.pools[site.pool as keyof typeof config.pools]
 export const itemIds = Object.keys(items) as ItemId[]

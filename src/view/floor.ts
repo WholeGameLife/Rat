@@ -1,75 +1,99 @@
 import { levelOf, type Level } from '../core/level'
 import type { Run } from '../core/model'
 import { offscreenCanvas } from '../platform/host'
-import { drawClampedFogStrip, fogColor, fogMask } from './fog'
+import { fogColor, fogMask } from './fog'
 import type { Ctx } from './paint'
 import { type RoomView, tile } from './perspective'
 import { drawDistricts } from './wayfinding'
 
-// The illustrated weave and floorboards are static. Cache a few steps beyond
-// the viewport, so walking only changes which part of the print is sampled.
-const rowHeight = 42
-let floor: { map: Level; left: number; top: number; canvas: HTMLCanvasElement } | undefined
+// Cache the illustrated floor at uniform 1:1 world scale so rotating 360°
+// preserves equal sharpness along every direction and avoids cache thrashing.
+const cellPx = 44
+let floor:
+  | { map: Level; left: number; top: number; cols: number; rows: number; canvas: HTMLCanvasElement }
+  | undefined
 
 function floorPrint(run: Run, view: RoomView) {
   const map = levelOf(run)
-  if (floor && floor.map === map && view.left >= floor.left && view.top >= floor.top &&
-      view.right <= floor.left + floor.canvas.width / tile && view.near <= floor.top + floor.canvas.height / rowHeight) {
+  const [west, north, east, south] = map.bounds
+  const needLeft = Math.max(west - 1, Math.floor(view.left) - 2)
+  const needTop = Math.max(north - 1, Math.floor(view.top) - 2)
+  const needRight = Math.min(east + 2, Math.ceil(view.right) + 2)
+  const needBottom = Math.min(south + 2, Math.ceil(view.near) + 2)
+  if (
+    floor &&
+    floor.map === map &&
+    needLeft >= floor.left &&
+    needTop >= floor.top &&
+    needRight <= floor.left + floor.cols &&
+    needBottom <= floor.top + floor.rows
+  ) {
     return floor
   }
-  const left = Math.floor(view.left) - 3
-  const top = Math.floor(view.top) - 3
-  const w = Math.ceil(view.right - view.left + 7) * tile
-  const h = Math.ceil(view.near - view.top + 7) * rowHeight
+  const pad = 6
+  const left = Math.max(west - 1, Math.floor(view.left) - pad)
+  const top = Math.max(north - 1, Math.floor(view.top) - pad)
+  const right = Math.min(east + 2, Math.ceil(view.right) + pad)
+  const bottom = Math.min(south + 2, Math.ceil(view.near) + pad)
+  const cols = Math.max(4, right - left)
+  const rows = Math.max(4, bottom - top)
+  const w = Math.ceil(cols * cellPx)
+  const h = Math.ceil(rows * cellPx)
   const canvas = floor?.canvas ?? offscreenCanvas(w, h)
   if (canvas.width !== w) canvas.width = w
   if (canvas.height !== h) canvas.height = h
   const layer = canvas.getContext('2d')!
   layer.lineJoin = layer.lineCap = 'round'
   layer.save()
-  layer.scale(1, rowHeight / tile)
-  layer.translate(-left * tile, -top * tile)
-  drawDistricts(layer, run, tile, [left * tile, top * tile, left * tile + w, (top + h / rowHeight) * tile])
+  layer.translate(-left * cellPx, -top * cellPx)
+  drawDistricts(layer, run, cellPx, [left * cellPx, top * cellPx, (left + cols) * cellPx, (top + rows) * cellPx])
   layer.restore()
-  floor = { map, left, top, canvas }
+  floor = { map, left, top, cols, rows, canvas }
   return floor
 }
 
 export function drawFloor(c: Ctx, run: Run, view: RoomView) {
-  const { width, height, horizon } = view
-  const { canvas, left, top } = floorPrint(run, view)
+  const { width, height, floorTop } = view
+  const { canvas, left, top, cols, rows } = floorPrint(run, view)
   const fog = fogMask(run)
-  const [, , east, south] = levelOf(run).bounds
-  const floorTop = Math.max(0, Math.floor(horizon))
-  const floorHeight = height - floorTop
-  if (floorHeight <= 0) return
+  const [west, north, east, south] = levelOf(run).bounds
   c.save()
-  c.imageSmoothingEnabled = true
-  // Sample the flat ground plane in crisp horizontal strips using the exact
-  // pinhole inverse so floor lines stay straight and match every upright sprite.
-  for (let y = floorTop; y < height; y += 2) {
-    const row = view.groundY(y)
-    const end = view.groundY(y + 2.6)
-    const middle = (row + end) / 2
-    const x = view.groundX(0, middle)
-    const span = view.groundX(width, middle) - x
-    c.drawImage(canvas, (x - left) * tile, (row - top) * rowHeight, span * tile, (end - row) * rowHeight, 0, y, width, 2.6)
-    drawClampedFogStrip(c, fog, x + 0.5, row + 0.5, span, end - row, 0, y, width, 2.6)
-  }
-  // Seal the exterior beyond the outer walls with the same deep fog tone.
   c.fillStyle = fogColor
-  const topRow = view.groundY(floorTop)
-  const botRow = view.groundY(height)
-  for (const side of [0, east]) {
-    const edge = side ? width : 0
-    c.beginPath()
-    c.moveTo(edge, floorTop)
-    c.lineTo(...view.project(side, topRow))
-    c.lineTo(...view.project(side, botRow))
-    c.lineTo(edge, height)
-    c.fill()
+  c.fillRect(0, 0, width, height)
+  if (floorTop >= height) {
+    c.restore()
+    return
   }
-  const bottom = view.screenY(south + 0.5)
-  if (bottom < height) c.fillRect(0, bottom, width, height - bottom)
+  c.imageSmoothingEnabled = true
+  const ratio = c.getTransform?.().a || 1
+  const bottomPixel = Math.ceil(height * ratio)
+  let pixel = Math.floor(floorTop * ratio)
+  while (pixel < bottomPixel) {
+    const y = pixel / ratio
+    const step = y < view.originY - 120 ? 2 : y < view.originY ? 3 : 4
+    const next = Math.min(bottomPixel, pixel + Math.max(1, Math.round(step * ratio)))
+    const drawH = (next - pixel) / ratio
+    const cy0 = view.groundCy(y)
+    const cy1 = view.groundCy(y + drawH)
+    if (cy1 > cy0 + 1e-6) {
+      const sMid = view.scaleAtCy((cy0 + cy1) * 0.5)
+      c.save()
+      c.beginPath()
+      c.rect(0, y, width, drawH)
+      c.clip()
+      c.translate(width / 2, y)
+      c.scale(tile * sMid, drawH / (cy1 - cy0))
+      c.translate(0, -cy0)
+      c.rotate(-view.yaw)
+      c.translate(-view.focusX, -view.focusY)
+      c.beginPath()
+      c.rect(west + 0.5, north + 0.5, east - west - 1, south - north - 1)
+      c.clip()
+      c.drawImage(canvas, left, top, cols, rows)
+      c.drawImage(fog, -0.5, -0.5, fog.width, fog.height)
+      c.restore()
+    }
+    pixel = next
+  }
   c.restore()
 }

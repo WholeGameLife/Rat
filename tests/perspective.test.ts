@@ -9,7 +9,8 @@ import {
   siteMetrics,
   WALL_HEIGHT_PX,
 } from '../src/view/box3d'
-import { projectBox, pt3, RoomCamera, RoomView, rowStep, tile } from '../src/view/perspective'
+import { defaultPitch, maxPitch, minPitch, projectBox, pt3, RoomCamera, RoomView, roundSection, rowStep, tile } from '../src/view/perspective'
+import { pickSite } from '../src/view/world'
 
 const maps = ['home01', 'hotel', 'metro'] as const
 const sizes = [[960, 540], [1280, 540]] as const
@@ -47,7 +48,7 @@ for (const [width, height] of sizes) {
   })
 }
 
-test('平面针孔 2.5D 投影保持地面直线笔直且近大远小', () => {
+test('平面针孔 3D 投影保持地面直线笔直且近大远小', () => {
   const run = runAt('hotel', [76, 53])
   const view = new RoomView(run, 960, 540, 0, [76, 53])
   // Any straight line on the ground (vertical x=82 or diagonal x=70+0.6*(y-45))
@@ -64,6 +65,73 @@ test('平面针孔 2.5D 投影保持地面直线笔直且近大远小', () => {
     assert.ok(Math.abs(cross) < 1e-6, `expected collinear projection, got cross=${cross}`)
   }
   assert.ok(view.scaleAt(44) < 1 && view.scaleAt(53) === 1 && view.scaleAt(58) > 1)
+})
+
+test('三图四角在整周旋转与俯仰极限下脚点留在安全区，地面坐标可逆', () => {
+  for (const mapId of maps) {
+    const [, , east, south] = levels[mapId].bounds
+    for (const col of [1, east - 1]) {
+      for (const row of [1, south - 1]) {
+        const run = runAt(mapId, [col, row])
+        for (const pitch of [minPitch, defaultPitch, maxPitch]) {
+          for (let index = 0; index < 16; index++) {
+            const view = new RoomView(run, 960, 540, 25, undefined, index * Math.PI / 8, pitch)
+            assert.ok(view.footX > 170 && view.footX < 790 && view.footY > 140 && view.footY < 435)
+            for (const [across, along] of [[0, 0], [-3, 5.5], [4.2, 1], [3, -6]]) {
+              const projected = view.project(col + across, row + along)
+              const [groundX, groundY] = view.screenToGround(...projected)
+              assert.ok(Math.abs(groundX - col - across) < 1e-7)
+              assert.ok(Math.abs(groundY - row - along) < 1e-7)
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+test('转到侧面、背面和斜角时米桶半径不变，墙比冰箱高，盒体顶面可点选', () => {
+  const run = runAt('home01', [51, 44])
+  const site = levels.home01.sites.find(entry => entry.id === 'K1')!
+  for (const pitch of [minPitch, defaultPitch, maxPitch]) {
+    for (let index = 0; index < 16; index++) {
+      const view = new RoomView(run, 960, 540, 0, run.pos, index * Math.PI / 8, pitch)
+      const model = projectBox(view, site.solid!, 96, 26)
+      const [west, north, east, south] = model.bounds
+      const centerX = west + 0.34 * (east - west)
+      const centerY = north + 0.54 * (south - north)
+      const section = roundSection(model, 0.34, 0.54)
+      for (const [localX, localY] of section.arc(74, 0, true)) {
+        const [col, row] = view.screenToGround(model.x + localX, model.y + localY)
+        assert.ok(Math.abs(Math.hypot(col - centerX, row - centerY) * tile - 74) < 1e-6)
+      }
+      const heights = [MOUSE_HEIGHT_PX, 96, 160, WALL_HEIGHT_PX].map(rise => view.project3D(centerX, centerY, rise)[1])
+      assert.ok(heights.every((value, position) => !position || value < heights[position - 1]))
+      const hit = { ...model, id: site.id, faces: [[model.tbl, model.tbr, model.tfr, model.tfl]] }
+      assert.equal(pickSite([hit], ...view.project3D(centerX, centerY, 96)), 'K1')
+      assert.equal(pickSite([hit], model.x + 1, model.y + 1), undefined)
+    }
+  }
+})
+
+test('镜头拖动区分点按、多指和取消，越过整圈不误触搜索，可回正', () => {
+  const camera = new RoomCamera()
+  camera.beginDrag(1, 0, 0, 'K1')
+  camera.dragTo(2, 100, 100)
+  assert.equal(camera.yaw, 0)
+  assert.equal(camera.endDrag(1, 3, 1, false), 'K1')
+  camera.beginDrag(3, 0, 0, 'K1')
+  assert.equal(camera.endDrag(3, 0, 0, true), undefined)
+  camera.beginDrag(4, 0, 0, 'K1')
+  camera.dragTo(4, 200, 400)
+  assert.ok(Math.abs(camera.yaw - Math.PI / 2) < 1e-8)
+  assert.equal(camera.pitch, maxPitch)
+  assert.equal(camera.endDrag(4, 800, -400, false), undefined)
+  assert.ok(Math.abs(camera.yaw) < 1e-8)
+  assert.equal(camera.pitch, minPitch)
+  camera.orbit(1, 0)
+  camera.reset()
+  assert.deepEqual([camera.yaw, camera.pitch], [0, defaultPitch])
 })
 
 test('角色移动时镜头立即平滑跟随，停步后回正，无生硬切屏', () => {

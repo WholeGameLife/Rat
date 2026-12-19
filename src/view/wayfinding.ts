@@ -776,10 +776,10 @@ function plaque(c: Ctx, metro: boolean, px: number, py: number, label: string, d
   box(c, -61, -16, 124, 36, metro ? 4 : 6, 'rgba(31,23,21,0.26)')
   inkBox(c, -63, -18, 126, 36, metro ? 4 : 6, fill, ink, 2.4)
   text(c, label, 0, 1, 17, ink, 'center', '', 0, 74)
-  local(c, dx === -1 ? -47 : 47, 0, 1, Math.atan2(dy, dx))
+  local(c, dx < -0.1 ? -47 : 47, 0, 1, Math.atan2(dy, dx))
   stroke(c, accent, 2.8, [-4, -6], [4, 0], [-4, 6])
   c.restore()
-  paw(c, dx === -1 ? 47 : -47, 0, 0.56, accent)
+  paw(c, dx < -0.1 ? 47 : -47, 0, 0.56, accent)
   c.restore()
 }
 
@@ -793,8 +793,9 @@ export function drawDirections(c: Ctx, run: Run, view: RoomView) {
     const wy = y - dy * 1.6
     if (!view.contains([wx, wy]) || !canSee(run, [x, y]) || !canSee(run, [wx, wy])) continue
     const [px, py] = view.project(wx, wy)
-    const scale = clamp(view.scaleAt(wy), 0.74, 1.12)
-    plaque(c, metro, px, py - 10 * scale, label, dx, dy, scale)
+    const scale = clamp(view.scaleAtPoint(wx, wy), 0.74, 1.12)
+    const [targetX, targetY] = view.project(x, y)
+    plaque(c, metro, px, py - 10 * scale, label, targetX - px, targetY - py, scale)
   }
   const guides: [string, number, number][] =
     map.id === 'metro'
@@ -807,9 +808,10 @@ export function drawDirections(c: Ctx, run: Run, view: RoomView) {
   const wy = map.spawn[1] + (metro ? 1.7 : -2.2)
   if (!view.contains([wx, wy]) || !canSee(run, [wx, wy])) return
   const [px, py] = view.project(wx, wy)
-  const scale = clamp(view.scaleAt(wy), 0.76, 1.12)
+  const scale = clamp(view.scaleAtPoint(wx, wy), 0.76, 1.12)
   guides.forEach(([roomId, dx, dy], idx) => {
     const room = map.rooms[roomId]
-    if (room) plaque(c, metro, px, py - 10 * scale + idx * 42 * scale, room.name, dx, dy, scale)
+    const [targetX, targetY] = view.project(wx + dx, wy + dy)
+    if (room) plaque(c, metro, px, py - 10 * scale + idx * 42 * scale, room.name, targetX - px, targetY - py, scale)
   })
 }

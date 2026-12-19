@@ -266,7 +266,7 @@ export function trial(start: Exclude<Start, 'normal'>): Profile {
     guard.pos = center(levelOf(run).patrols[2][guard.waypoint])
     guard.target = [...guard.pos]
   }
-  if (start === 'sofa' || profile.mapId !== house.id) {
+  if (start === 'sofa' || start === 'kitchen' || profile.mapId !== house.id) {
     restoreTrail(run)
     return profile
   }

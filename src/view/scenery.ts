@@ -3,21 +3,21 @@ import { distance, passagesFor } from '../core/grid'
 import { gateCell, levelOf } from '../core/level'
 import type { Run } from '../core/model'
 import { canSee } from '../core/perception'
-import { drawPrism, drawSidePanelInset, drawTopGrain, ELLIPSE_RATIO, quadBounds } from './box3d'
+import { drawPrism, drawSidePanelInset, drawTopGrain, isFrontFacing, withFaceTransform } from './box3d'
 import { box, gold, gradient, ink, inkBox, itemIcon, local, oval, palette, paper, paw, shape, stroke, tau, text, type Ctx } from './paint'
-import { clamp, frontQuad, pt3, scaleAtV, topQuad, type Box3D, type RoomView } from './perspective'
+import { backQuad, clamp, frontQuad, pt3, scaleAtV, sideQuad, tile, topQuad, type Box3D, type RoomView } from './perspective'
 
 function plant(c: Ctx, b: Box3D) {
   const base = pt3(b, 0.5, 0.58, 0)
   const rim = pt3(b, 0.5, 0.58, 1)
   const s = scaleAtV(b, 0.58)
-  const spanW = Math.min(b.fr[0] - b.fl[0], 190 * s)
+  const spanW = Math.min(Math.min(b.cols, b.rows) * tile, 190) * s
   const potW = Math.max(24 * s, Math.min(spanW * 0.4, 48 * s))
   const potH = Math.max(24 * s, base[1] - rim[1])
   const cx = base[0]
   const baseY = base[1]
   const rimY = baseY - potH
-  const leafScale = Math.max(0.65, Math.min(1.25, potW / 32))
+  const leafScale = s * b.view.verticalScale
 
   // Back lush broadleaf fronds rising cleanly above the planter into headroom.
   const backLeaves: Array<[number, number, number, number, string]> = [
@@ -35,7 +35,7 @@ function plant(c: Ctx, b: Box3D) {
   }
 
   // Soil & back brass rim.
-  const rimRy = Math.max(7 * s, potW * ELLIPSE_RATIO * 0.52)
+  const rimRy = potW * b.ellipseRatio
   oval(c, cx, rimY, potW, rimRy, '#b5822a', ink, 2 * s)
   oval(c, cx, rimY + 1, potW * 0.86, rimRy * 0.78, '#3a2218', ink, 1.4 * s)
 
@@ -84,7 +84,7 @@ function plant(c: Ctx, b: Box3D) {
 }
 
 function drawSingleCarton(c: Ctx, b: Box3D, u0: number, u1: number, v0: number, v1: number, z1 = 1) {
-  const s = b.sFront
+  const s = (b.sFront + b.sBack) * 0.5
   drawPrism(c, b, {
     u0, u1, v0, v1, z0: 0, z1,
     front: '#b97b43', frontDark: '#8c5529',
@@ -97,33 +97,38 @@ function drawSingleCarton(c: Ctx, b: Box3D, u0: number, u1: number, v0: number, 
   const uMid = (u0 + u1) * 0.5
   const tapeW = (u1 - u0) * 0.14
   shape(c, topQuad(b, uMid - tapeW, uMid + tapeW, v0, v1, z1 + 0.005), '#d4b483', ink, 1.4 * s)
-  shape(c, frontQuad(b, uMid - tapeW, uMid + tapeW, z1 * 0.58, z1, v1), '#c5a16e', ink, 1.4 * s)
-  // Leather strap & brass buckle around the front box.
-  const strapW = (u1 - u0) * 0.08
-  shape(c, frontQuad(b, uMid - strapW, uMid + strapW, 0, z1 * 0.98, v1), palette.walnutDark, ink, 1.3 * s)
-  const bp = pt3(b, uMid, v1, z1 * 0.45)
-  box(c, bp[0] - 6 * s, bp[1] - 5 * s, 12 * s, 10 * s, 2, palette.gold, ink, 1.4 * s)
-  // Paper shipping label on left corner.
-  if (u1 - u0 > 0.35) {
-    const lp = quadBounds(frontQuad(b, u0 + (u1 - u0) * 0.1, u0 + (u1 - u0) * 0.34, z1 * 0.55, z1 * 0.84, v1))
-    if (lp.w > 10 && lp.h > 8) box(c, lp.x, lp.y, lp.w, lp.h, 1.5, paper, ink, 1.1)
+  const frontFace = frontQuad(b, u0, u1, 0, z1, v1)
+  if (isFrontFacing(frontFace)) {
+    shape(c, frontQuad(b, uMid - tapeW, uMid + tapeW, z1 * 0.58, z1, v1), '#c5a16e', ink, 1.4 * s)
+    const strapW = (u1 - u0) * 0.08
+    shape(c, frontQuad(b, uMid - strapW, uMid + strapW, 0, z1 * 0.98, v1), palette.walnutDark, ink, 1.3 * s)
+    const bp = pt3(b, uMid, v1, z1 * 0.45)
+    box(c, bp[0] - 6 * s, bp[1] - 5 * s, 12 * s, 10 * s, 2, palette.gold, ink, 1.4 * s)
+    if (u1 - u0 > 0.35) {
+      const labelQ = frontQuad(b, u0 + (u1 - u0) * 0.1, u0 + (u1 - u0) * 0.34, z1 * 0.55, z1 * 0.84, v1)
+      shape(c, labelQ, paper, ink, 1.1 * s)
+    }
   }
 }
 
 function carton(c: Ctx, b: Box3D) {
   if (b.cols >= 6 && b.cols >= b.rows * 1.4) {
-    drawSingleCarton(c, b, 0, 0.5, 0.04, 0.96, 0.92)
-    drawSingleCarton(c, b, 0.5, 1, 0, 1, 1.0)
+    const order: Array<[number, number, number, number, number]> = b.visWest
+      ? [[0.5, 1, 0, 1, 1.0], [0, 0.5, 0.04, 0.96, 0.92]]
+      : [[0, 0.5, 0.04, 0.96, 0.92], [0.5, 1, 0, 1, 1.0]]
+    for (const [u0, u1, v0, v1, z1] of order) drawSingleCarton(c, b, u0, u1, v0, v1, z1)
   } else if (b.rows >= 6 && b.rows >= b.cols * 1.4) {
-    drawSingleCarton(c, b, 0.04, 0.96, 0, 0.5, 1.0)
-    drawSingleCarton(c, b, 0, 1, 0.5, 1, 0.88)
+    const order: Array<[number, number, number, number, number]> = b.visNorth
+      ? [[0, 1, 0.5, 1, 0.88], [0.04, 0.96, 0, 0.5, 1.0]]
+      : [[0.04, 0.96, 0, 0.5, 1.0], [0, 1, 0.5, 1, 0.88]]
+    for (const [u0, u1, v0, v1, z1] of order) drawSingleCarton(c, b, u0, u1, v0, v1, z1)
   } else {
     drawSingleCarton(c, b, 0, 1, 0, 1, 1.0)
   }
 }
 
 function shelf(c: Ctx, b: Box3D, style: string) {
-  const s = b.sFront
+  const s = (b.sFront + b.sBack) * 0.5
   const verticalShelf = b.rows > b.cols
   drawPrism(c, b, {
     z0: 0, z1: 0.94,
@@ -160,41 +165,44 @@ function shelf(c: Ctx, b: Box3D, style: string) {
   for (let tier = 0; tier < tiers; tier++) {
     const z0 = 0.1 + tier * dz + 0.02
     const z1 = 0.1 + (tier + 1) * dz - 0.03
-    const bay = quadBounds(frontQuad(b, 0.07, 0.93, z0, z1, 1))
-    if (bay.w < 14 || bay.h < 10) continue
-    box(c, bay.x, bay.y, bay.w, bay.h, 2, '#3d2119', ink, 1.6)
-    if (style === 'dishes') {
-      const count = Math.max(2, Math.min(6, Math.floor(bay.w / (24 * s))))
-      const step = bay.w / count
-      for (let i = 0; i < count; i++) {
-        const px = bay.x + (i + 0.5) * step
-        const py = bay.y + bay.h * 0.54
-        const r = Math.min(step * 0.4, bay.h * 0.42)
-        oval(c, px, py, r, r, palette.cream, ink, 1.5)
-        oval(c, px, py, r * 0.68, r * 0.68, palette.creamWarm, palette.teal, 1.2)
+    const bayQuad = frontQuad(b, 0.07, 0.93, z0, z1, 1)
+    const localW = Math.max(24, b.cols * 44)
+    const localH = Math.max(18, b.rise * (z1 - z0))
+    withFaceTransform(c, bayQuad, localW, localH, target => {
+      box(target, 0, 0, localW, localH, 2, '#3d2119', ink, 1.6)
+      if (style === 'dishes') {
+        const count = Math.max(2, Math.min(6, Math.floor(localW / 26)))
+        const step = localW / count
+        for (let i = 0; i < count; i++) {
+          const px = (i + 0.5) * step
+          const py = localH * 0.54
+          const r = Math.min(step * 0.4, localH * 0.42)
+          oval(target, px, py, r, r, palette.cream, ink, 1.5)
+          oval(target, px, py, r * 0.68, r * 0.68, palette.creamWarm, palette.teal, 1.2)
+        }
+      } else if (style === 'blocks') {
+        const count = Math.max(2, Math.min(5, Math.floor(localW / 24)))
+        const bw = (localW - 6) / count
+        for (let i = 0; i < count; i++) {
+          const tint = [palette.teal, palette.terracotta, palette.gold, palette.sage][(i + tier) % 4]
+          const bx = 3 + i * bw
+          const bh = Math.min(localH - 4, bw * 0.95)
+          const by = localH - bh - 2
+          box(target, bx + 1, by, bw - 2, bh, 2, tint, ink, 1.4)
+          if (bw > 16) text(target, 'ABC'[(i + tier) % 3], bx + bw * 0.5, by + bh * 0.52, Math.min(13, bw * 0.55), paper, 'center', ink, 1.5)
+        }
+      } else {
+        const count = Math.max(3, Math.min(12, Math.floor(localW / 11)))
+        const bw = (localW - 4) / count
+        for (let i = 0; i < count; i++) {
+          const tint = [palette.tealDark, palette.terracotta, palette.goldDeep, '#7c5347', palette.sageDark][(i + tier * 2) % 5]
+          const topOff = ((i * 7 + tier * 3) % 4) * (localH * 0.06)
+          const bx = 2 + i * bw
+          box(target, bx + 0.5, 2 + topOff, Math.max(3, bw - 1), localH - 4 - topOff, 1, tint, ink, 1.1)
+          stroke(target, palette.creamWarm, 1, [bx + bw * 0.5, 5 + topOff], [bx + bw * 0.5, localH - 5])
+        }
       }
-    } else if (style === 'blocks') {
-      const count = Math.max(2, Math.min(5, Math.floor(bay.w / (22 * s))))
-      const bw = (bay.w - 6) / count
-      for (let i = 0; i < count; i++) {
-        const tint = [palette.teal, palette.terracotta, palette.gold, palette.sage][(i + tier) % 4]
-        const bx = bay.x + 3 + i * bw
-        const bh = Math.min(bay.h - 4, bw * 0.95)
-        const by = bay.y + bay.h - bh - 2
-        box(c, bx + 1, by, bw - 2, bh, 2, tint, ink, 1.4)
-        if (bw > 16) text(c, 'ABC'[(i + tier) % 3], bx + bw * 0.5, by + bh * 0.52, Math.min(13, bw * 0.55), paper, 'center', ink, 1.5)
-      }
-    } else {
-      const count = Math.max(3, Math.min(12, Math.floor(bay.w / (10 * s))))
-      const bw = (bay.w - 4) / count
-      for (let i = 0; i < count; i++) {
-        const tint = [palette.tealDark, palette.terracotta, palette.goldDeep, '#7c5347', palette.sageDark][(i + tier * 2) % 5]
-        const topOff = ((i * 7 + tier * 3) % 4) * (bay.h * 0.06)
-        const bx = bay.x + 2 + i * bw
-        box(c, bx + 0.5, bay.y + 2 + topOff, Math.max(3, bw - 1), bay.h - 4 - topOff, 1, tint, ink, 1.1)
-        stroke(c, palette.creamWarm, 1, [bx + bw * 0.5, bay.y + 5 + topOff], [bx + bw * 0.5, bay.y + bay.h - 5])
-      }
-    }
+    })
   }
   if (style === 'dishes') {
     const p = pt3(b, 0.5, 0.5, 1.0)
@@ -210,7 +218,7 @@ function drawSingleLuggage(c: Ctx, b: Box3D, u0: number, u1: number, v0: number,
   const base = red ? palette.burgundy : palette.walnut
   const light = red ? palette.terracotta : palette.walnutLight
   const dark = red ? palette.burgundyDeep : palette.walnutDark
-  const s = b.sFront
+  const s = (b.sFront + b.sBack) * 0.5
 
   drawPrism(c, b, {
     u0, u1, v0, v1, z0: 0, z1,
@@ -221,14 +229,17 @@ function drawSingleLuggage(c: Ctx, b: Box3D, u0: number, u1: number, v0: number,
     highlight: 'rgba(248,224,188,0.4)',
     hatchFront: true,
   })
+  const showFront = isFrontFacing(frontQuad(b, u0, u1, 0, z1, v1))
   // Two leather luggage straps wrapping seamlessly over top & front faces.
   for (const frac of [0.22, 0.78]) {
     const su = u0 + (u1 - u0) * frac
     const hw = (u1 - u0) * 0.045
     shape(c, topQuad(b, su - hw, su + hw, v0, v1, z1 + 0.005), palette.walnutDark, ink, 1.3 * s)
-    shape(c, frontQuad(b, su - hw, su + hw, 0, z1, v1), palette.walnutDark, ink, 1.4 * s)
-    const bp = pt3(b, su, v1, z1 * 0.45)
-    box(c, bp[0] - 5.5 * s, bp[1] - 5 * s, 11 * s, 10 * s, 2, gold, ink, 1.4 * s)
+    if (showFront) {
+      shape(c, frontQuad(b, su - hw, su + hw, 0, z1, v1), palette.walnutDark, ink, 1.4 * s)
+      const bp = pt3(b, su, v1, z1 * 0.45)
+      box(c, bp[0] - 5.5 * s, bp[1] - 5 * s, 11 * s, 10 * s, 2, gold, ink, 1.4 * s)
+    }
   }
   // Arched carrying handle centered on top.
   const hm = pt3(b, (u0 + u1) * 0.5, (v0 + v1) * 0.5, z1)
@@ -237,22 +248,26 @@ function drawSingleLuggage(c: Ctx, b: Box3D, u0: number, u1: number, v0: number,
   shape(c, [[-14, 0], [-12, -11, 12, -11, 14, 0]], '', palette.walnutDark, 2.4)
   c.restore()
   // Vintage parchment luggage sticker on front face.
-  const tag = pt3(b, (u0 + u1) * 0.5, v1, z1 * 0.52)
-  if ((b.fr[0] - b.fl[0]) * (u1 - u0) > 60) {
-    local(c, tag[0], tag[1], Math.min(0.85, s * 0.8), -0.14)
-    box(c, -16, -11, 32, 22, 3, paper, ink, 1.6)
-    paw(c, -5, 0, 0.52, palette.terracottaDark)
-    c.restore()
+  if (showFront) {
+    const tagQ = frontQuad(b, u0 + (u1 - u0) * 0.36, u0 + (u1 - u0) * 0.64, z1 * 0.34, z1 * 0.7, v1)
+    withFaceTransform(c, tagQ, 32, 22, target => {
+      box(target, 0, 0, 32, 22, 3, paper, ink, 1.6)
+      paw(target, 11, 11, 0.52, palette.terracottaDark)
+    })
   }
 }
 
 export function luggage(c: Ctx, b: Box3D, red = false, open = false) {
   if (b.cols >= 8) {
-    drawSingleLuggage(c, b, 0, 0.54, 0.06, 0.96, 1.0, red, open)
-    drawSingleLuggage(c, b, 0.54, 1, 0.02, 1, 0.82, !red, false)
+    const parts: Array<[number, number, number, number, number, boolean, boolean]> = b.visWest
+      ? [[0.54, 1, 0.02, 1, 0.82, !red, false], [0, 0.54, 0.06, 0.96, 1.0, red, open]]
+      : [[0, 0.54, 0.06, 0.96, 1.0, red, open], [0.54, 1, 0.02, 1, 0.82, !red, false]]
+    for (const [u0, u1, v0, v1, z1, isRed, isOpen] of parts) drawSingleLuggage(c, b, u0, u1, v0, v1, z1, isRed, isOpen)
   } else if (b.rows >= 6 && b.rows > b.cols) {
-    drawSingleLuggage(c, b, 0.04, 0.96, 0, 0.52, 1.0, red, open)
-    drawSingleLuggage(c, b, 0, 1, 0.52, 1, 0.82, !red, false)
+    const parts: Array<[number, number, number, number, number, boolean, boolean]> = b.visNorth
+      ? [[0, 1, 0.52, 1, 0.82, !red, false], [0.04, 0.96, 0, 0.52, 1.0, red, open]]
+      : [[0.04, 0.96, 0, 0.52, 1.0, red, open], [0, 1, 0.52, 1, 0.82, !red, false]]
+    for (const [u0, u1, v0, v1, z1, isRed, isOpen] of parts) drawSingleLuggage(c, b, u0, u1, v0, v1, z1, isRed, isOpen)
   } else {
     drawSingleLuggage(c, b, 0, 1, 0, 1, 1.0, red, open)
   }
@@ -263,7 +278,7 @@ export function serviceDesk(c: Ctx, b: Box3D, site: Site, open: boolean, locker:
   const trim = locker ? palette.gold : palette.tealLight
   const base = newsstand ? palette.walnutDark : '#3b535e'
   const top = newsstand ? palette.tealDark : palette.teal
-  const s = b.sFront
+  const s = (b.sFront + b.sBack) * 0.5
 
   drawPrism(c, b, {
     z0: 0, z1: 1.0,
@@ -276,15 +291,43 @@ export function serviceDesk(c: Ctx, b: Box3D, site: Site, open: boolean, locker:
   if (b.cheek !== 0) drawSidePanelInset(c, b, 0.14, 0.86, 0.14, 0.86, '', trim, 1.3)
 
   // Lower searchable drawer bay.
-  const drawer = quadBounds(frontQuad(b, 0.08, 0.92, 0.06, 0.28, 1))
-  inkBox(c, drawer.x, drawer.y, drawer.w, drawer.h, 4, open ? '#221614' : palette.walnut, ink, 2)
-  if (!open && drawer.w > 28) {
-    box(c, drawer.x + drawer.w * 0.5 - Math.min(24 * s, drawer.w * 0.22), drawer.y + drawer.h * 0.5 - 4 * s, Math.min(48 * s, drawer.w * 0.44), 8 * s, 3, trim, ink, 1.5)
-  }
+  const faceW = Math.max(60, b.cols * 44)
+  const drawerH = Math.max(18, b.rise * 0.22)
+  withFaceTransform(c, frontQuad(b, 0.08, 0.92, 0.06, 0.28, 1), faceW, drawerH, target => {
+    inkBox(target, 0, 0, faceW, drawerH, 4, open ? '#221614' : palette.walnut, ink, 2)
+    if (!open && faceW > 32) {
+      const hw = Math.min(48, faceW * 0.44)
+      box(target, faceW * 0.5 - hw * 0.5, drawerH * 0.5 - 4, hw, 8, 3, trim, ink, 1.5)
+    }
+  })
 
-  const upper = quadBounds(frontQuad(b, 0.08, 0.92, 0.34, 0.92, 1))
+  const upperH = Math.max(36, b.rise * 0.58)
+  withFaceTransform(c, frontQuad(b, 0.08, 0.92, 0.34, 0.92, 1), faceW, upperH, target => {
+    if (newsstand) {
+      box(target, 6, 8, Math.max(8, faceW - 12), Math.max(8, upperH * 0.58), 3, palette.tealDark, ink, 1.8)
+      text(target, '报  刊', faceW * 0.5, upperH * 0.84, Math.min(16, faceW * 0.16), palette.gold, 'center', ink, 1.4)
+    } else if (locker) {
+      const cx = faceW * 0.5
+      const cy = upperH * 0.5
+      const r = Math.max(10, Math.min(faceW, upperH) * 0.38)
+      oval(target, cx, cy, r, r, base, trim, 2.5)
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * tau) / 8
+        stroke(target, trim, 2.6, [cx + Math.cos(ang) * r * 0.62, cy + Math.sin(ang) * r * 0.62], [cx + Math.cos(ang) * r * 0.88, cy + Math.sin(ang) * r * 0.88])
+      }
+      oval(target, cx, cy, r * 0.45, r * 0.45, top, ink, 2)
+      stroke(target, paper, 2.4, [cx, cy], [cx + r * 0.25, cy - r * 0.25])
+    } else {
+      const signW = Math.min(faceW * 0.86, 136)
+      const signH = Math.min(upperH * 0.62, 34)
+      const cx = faceW * 0.5
+      const cy = upperH * 0.5
+      box(target, cx - signW * 0.5, cy - signH * 0.5, signW, signH, 5, '#24334b', ink, 1.8)
+      text(target, site.name, cx, cy + 1, Math.max(11, Math.min(18, signH * 0.55)), trim, 'center', '', 0, signW - 10)
+    }
+  })
   if (newsstand) {
-    // Striped vintage awning overhanging the top front edge.
+    // Striped vintage awning overhanging the top front edge (visible from all 360°!).
     const stripes = 6
     for (let i = 0; i < stripes; i++) {
       const u0 = i / stripes
@@ -297,31 +340,10 @@ export function serviceDesk(c: Ctx, b: Box3D, site: Site, open: boolean, locker:
         1.5 * s,
       )
     }
-    box(c, upper.x + 6, upper.y + 8, Math.max(8, upper.w - 12), Math.max(8, upper.h * 0.58), 3, palette.tealDark, ink, 1.8)
-    text(c, '报  刊', upper.x + upper.w * 0.5, upper.y + upper.h * 0.84, Math.min(15 * s, upper.w * 0.16), palette.gold, 'center', ink, 1.4)
-  } else if (locker) {
-    const cx = upper.x + upper.w * 0.5
-    const cy = upper.y + upper.h * 0.5
-    const r = Math.max(10, Math.min(upper.w, upper.h) * 0.38)
-    oval(c, cx, cy, r, r, base, trim, 2.5 * s)
-    for (let i = 0; i < 8; i++) {
-      const ang = (i * tau) / 8
-      stroke(c, trim, 2.6 * s, [cx + Math.cos(ang) * r * 0.62, cy + Math.sin(ang) * r * 0.62], [cx + Math.cos(ang) * r * 0.88, cy + Math.sin(ang) * r * 0.88])
-    }
-    oval(c, cx, cy, r * 0.45, r * 0.45, top, ink, 2 * s)
-    stroke(c, paper, 2.4 * s, [cx, cy], [cx + r * 0.25, cy - r * 0.25])
-  } else {
-    const signW = Math.min(upper.w * 0.86, 130 * s)
-    const signH = Math.min(upper.h * 0.62, 34 * s)
-    const cx = upper.x + upper.w * 0.5
-    const cy = upper.y + upper.h * 0.5
-    box(c, cx - signW * 0.5, cy - signH * 0.5, signW, signH, 5, '#24334b', ink, 1.8)
-    text(c, site.name, cx, cy + 1, Math.max(11, Math.min(18 * s, signH * 0.55)), trim, 'center', '', 0, signW - 10)
   }
 }
 
 function pipes(c: Ctx, b: Box3D) {
-  const s = b.sFront
   const alongV = b.rows > b.cols
   // Steel support saddle plinth under pipes.
   drawPrism(c, b, {
@@ -331,9 +353,11 @@ function pipes(c: Ctx, b: Box3D) {
   })
   // Pipe barrels running along the longer axis in true perspective.
   const count = alongV ? Math.max(1, Math.min(3, Math.round(b.cols / 2.2))) : Math.max(1, Math.min(3, Math.round(b.rows / 2.2)))
-  for (let i = 0; i < count; i++) {
-    const f0 = i / count + 0.05 / count
-    const f1 = (i + 1) / count - 0.05 / count
+  const reverse = alongV ? b.visWest : b.visNorth
+  for (let index = 0; index < count; index++) {
+    const position = reverse ? count - 1 - index : index
+    const f0 = (position + 0.05) / count
+    const f1 = (position + 0.95) / count
     drawPrism(c, b, {
       u0: alongV ? f0 : 0.02,
       u1: alongV ? f1 : 0.98,
@@ -359,12 +383,16 @@ function pipes(c: Ctx, b: Box3D) {
         weight: 1.8,
       })
     }
-    // Circular pipe end-cap on front face when pipes run along V.
-    if (alongV) {
-      const cap = pt3(b, (f0 + f1) * 0.5, 0.98, 0.6)
-      const r = Math.max(6, Math.min(18 * s, ((b.fr[0] - b.fl[0]) * (f1 - f0)) * 0.36))
-      oval(c, cap[0], cap[1], r, r, '#2d4456', ink, 2 * s)
-      oval(c, cap[0], cap[1], r * 0.55, r * 0.55, '#192533', '#7e949f', 1.4 * s)
+    const ends = alongV
+      ? [frontQuad(b, f0, f1, 0.24, 0.96, 0.98), backQuad(b, f0, f1, 0.24, 0.96, 0.02)]
+      : [sideQuad(b, -1, f0, f1, 0.24, 0.96, 0.02), sideQuad(b, 1, f0, f1, 0.24, 0.96, 0.98)]
+    for (const end of ends) {
+      const span = (alongV ? b.cols : b.rows) * tile * (f1 - f0)
+      withFaceTransform(c, end, span, 58, target => {
+        const radius = Math.min(20, span * 0.36)
+        oval(target, span / 2, 29, radius, radius, '#2d4456', ink, 2)
+        oval(target, span / 2, 29, radius * 0.55, radius * 0.55, '#192533', '#7e949f', 1.4)
+      })
     }
   }
   // Red industrial valve wheel mounted atop the center pipe.
@@ -379,7 +407,6 @@ function pipes(c: Ctx, b: Box3D) {
   c.restore()
 }
 
-/** Draw a single hand-inked 2.5D occluder in local Box3D coordinates. */
 export function drawProp(c: Ctx, style: string, b: Box3D) {
   if (style === 'plant') plant(c, b)
   else if (style === 'carton') carton(c, b)
@@ -475,7 +502,22 @@ export function drawPassages(c: Ctx, run: Run, view: RoomView, t: number) {
   }
 }
 
-// Either mouth can be visible while the wall cell itself is still opaque. Draw one reader per door.
+export function drawThresholds(context: Ctx, run: Run, view: RoomView) {
+  for (const gate of levelOf(run).gates) {
+    if (!run.openGates.includes(gate.id) || (!canSee(run, gate.a) && !canSee(run, gate.b))) continue
+    const cell = gateCell(gate)
+    const forward = [(gate.b[0] - gate.a[0]) / 2, (gate.b[1] - gate.a[1]) / 2]
+    const point = (along: number, across: number) => view.project(
+      cell[0] + along * forward[0] - across * forward[1],
+      cell[1] + along * forward[1] + across * forward[0],
+    )
+    shape(context, [point(-0.5, -0.48), point(0.5, -0.48), point(0.5, 0.48), point(-0.5, 0.48)], ink, gold, 2)
+    for (const direction of [-1, 1]) {
+      stroke(context, palette.sageLight, 3, point(direction * 0.1, -0.2), point(direction * 0.32, 0), point(direction * 0.1, 0.2))
+    }
+  }
+}
+
 export function drawGates(c: Ctx, run: Run, view: RoomView) {
   for (const gate of levelOf(run).gates) {
     const { a, b, id } = gate
@@ -488,35 +530,22 @@ export function drawGates(c: Ctx, run: Run, view: RoomView) {
     const action = run.action
     const swipe = action?.type === 'unlock' && action.id === id
     const tint = open ? palette.sageLight : owned ? palette.tealLight : gold
-    // Keep the passage on its real grid cell. Mount the reader on the
-    // adjacent jamb so its light is visible even while standing in the door.
-    local(c, x, y, view.scaleAt(cell[1]))
+    const from = view.project(a[0], a[1])
+    const to = view.project(b[0], b[1])
+    const angle = Math.atan2(to[1] - from[1], to[0] - from[0])
     const vertical = a[0] === b[0]
-    if (open) {
-      const from = view.project(a[0], a[1])
-      const to = view.project(b[0], b[1])
-      local(c, 0, 0, 1, Math.atan2(to[1] - from[1], to[0] - from[0]))
-      box(c, -23, -16, 46, 32, 6, ink)
-      for (const dir of [-1, 1]) {
-        stroke(c, gold, 3, [-23, dir * 16], [23, dir * 16])
-        stroke(c, tint, 3, [dir * 8, -6], [dir * 15, 0], [dir * 8, 6])
-      }
-      c.restore()
-    }
-    if (vertical) {
-      stroke(c, ink, 6, [24, -8], [83, -8])
-      stroke(c, gold, 2, [24, -8], [83, -8])
-      c.translate(83, -12)
-    } else {
-      stroke(c, ink, 6, [0, -16], [0, -64])
-      stroke(c, gold, 2, [0, -16], [0, -64])
-      c.translate(0, -64)
-    }
+    const jambX = cell[0] + (vertical ? 1 : 0)
+    const jambY = cell[1] - (vertical ? 0 : 1)
+    const [readerX, readerY] = view.project3D(jambX, jambY, 93)
+    const scale = view.scaleAtPoint(jambX, jambY)
+    const overlaps = Math.abs(readerX - view.footX) < 56 && readerY > view.footY - 90 && readerY < view.footY + 34
+    const offset = overlaps ? Math.min(readerY, view.footY - 109) : readerY
+    local(c, readerX, offset, scale)
     inkBox(c, -24, -22, 48, 44, 5, palette.walnutDark, ink, 2.5)
     box(c, -18, -14, 36, 25, 5, tint, ink, 1.5)
     if (open) {
       c.save()
-      if (vertical) c.rotate(Math.PI / 2)
+      c.rotate(angle)
       for (const d of [-1, 1]) stroke(c, ink, 2.5, [d * 4, -6], [d * 9, -1], [d * 4, 4])
       c.restore()
     } else {
@@ -526,14 +555,15 @@ export function drawGates(c: Ctx, run: Run, view: RoomView) {
     box(c, -15, 15, 30, 4, 2, ink)
     box(c, -15, 15, 30 * (swipe ? action.elapsed / action.duration : 1), 4, 2, swipe ? palette.sageLight : tint)
     c.restore()
-    const state = open ? '已开' : swipe ? '刷卡中' : owned ? '可刷卡' : '未购'
+    if (swipe) continue
+    const state = open ? '已开' : owned ? '可刷卡' : '未购'
     const label = gate.name + ' · ' + state
     const w = label.length * 16 + 12
     const cx = clamp(x, w / 2 + 6, view.width - w / 2 - 6)
     const besideMouse = Math.abs(cx - view.footX) < w / 2 + 48
-    let cy = y - (vertical ? 58 : 112) * view.scaleAt(cell[1])
+    let cy = Math.max(77, offset - 46 * scale)
     if (besideMouse && cy > view.footY - 96 && cy < view.footY + 27) {
-      cy = swipe || y > view.footY ? view.footY + 42 : view.footY - 104
+      cy = y > view.footY ? view.footY + 42 : view.footY - 104
     }
     inkBox(c, cx - w / 2, cy - 15, w, 30, 4, paper, ink, 2)
     text(c, label, cx, cy, 16, ink)

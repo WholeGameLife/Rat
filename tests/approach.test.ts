@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { Session } from '../src/app'
 import { hz, map, rules } from '../src/core/config'
-import { distance } from '../src/core/grid'
+import { distance, mouseTerrain, steer } from '../src/core/grid'
 import { depart, trial } from '../src/core/profile'
 import { walkSpeed } from '../src/core/sim'
 import { Store } from '../src/platform/store'
@@ -21,6 +21,60 @@ function game(t: TestContext) {
   app.panel = 'run'
   return { app, store }
 }
+
+test('镜头旋转时键盘和摇杆都按画面方向移动，斜走等速，慢推仍蹑行', context => {
+  const { app } = game(context)
+  const run = app.run
+  for (const yaw of [0, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 3]) {
+    app.camera.yaw = yaw
+    for (const code of ['KeyW', 'ArrowUp', 'stick']) {
+      const [col, row] = run.pos
+      if (code === 'stick') app.stick = { id: 3, x: 0, y: 0, dx: 0, dy: -1 }
+      else app.keys.add(code)
+      app.step()
+      const step = walkSpeed(run) / hz
+      assert.ok(Math.abs(run.pos[0] - col - Math.sin(yaw) * step) < 1e-7)
+      assert.ok(Math.abs(run.pos[1] - row + Math.cos(yaw) * step) < 1e-7)
+      app.release()
+    }
+    app.keys.add('KeyW')
+    app.keys.add('KeyD')
+    const start = [...run.pos]
+    app.step()
+    assert.ok(Math.abs(distance(run.pos, start) - walkSpeed(run) / hz) < 1e-7)
+    app.keys.add('ControlLeft')
+    app.step()
+    assert.equal(run.gait, 'sneak')
+    app.release()
+  }
+})
+
+test('斜向起步后旋转镜头不改变自动走近的世界路径', context => {
+  const { app } = game(context)
+  app.run.pos = [4.2, 6.3]
+  app.pointToSite('L1')
+  for (let frame = 0; frame < hz * 3; frame++) {
+    app.camera.orbit(0.07, 0)
+    app.step()
+  }
+  assert.equal(app.target?.id, 'L1')
+  assert.equal(app.run.gait, 'idle')
+  assert.equal(app.panel, 'run')
+})
+
+test('连续移动不能穿过关闭的 M2，开门后允许偏心穿过一格宽通道', () => {
+  const run = trial('metroGate').run!
+  for (const open of [false, true]) {
+    if (open) run.openGates.push('M2')
+    const terrain = mouseTerrain(run)
+    for (const offset of [-0.2, 0, 0.2, 0.41]) {
+      run.pos = [123 + offset, 24]
+      for (let frame = 0; frame < 20; frame++) steer(run.pos, [0, -1], 0.1, terrain)
+      if (open && offset < 0.4) assert.equal(run.pos[1], 22)
+      else assert.ok(run.pos[1] > 23.5)
+    }
+  }
+})
 
 test('点远处沙发从格间起步转弯，到达后等待第二次点按搜索', t => {
   const { app } = game(t)

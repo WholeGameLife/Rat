@@ -1,4 +1,6 @@
 import type { MapId } from '../core/level'
+import { drawPrism, drawTopGrain, withFaceTransform } from './box3d'
+import { frontQuad, pt3, scaleAtUV, type Box3D } from './perspective'
 import { loadImage } from '../platform/host'
 import { box, gradient, hatch, ink, inkBox, landmarkArt, local, oval, shape, stroke, tau, type Ctx } from './paint'
 
@@ -234,7 +236,7 @@ function drawBankerLamp(c: Ctx, cx: number) {
   oval(c, cx, 85.4, 3.4, 3.6, brass.bright, ink, 1.5)
 }
 
-function drawDesktopProps(c: Ctx) {
+function drawRegister(c: Ctx) {
   // Left-center guest register book (peacock-teal cover with cream pages).
   c.save()
   shape(c, [[340, 152], [387, 152], [395, 140], [349, 140]], 'rgba(34,16,12,0.28)')
@@ -246,7 +248,9 @@ function drawDesktopProps(c: Ctx) {
   shape(c, [[362, 149], [367, 149], [366, 155], [363.5, 153], [361, 155]], '#a63b34', ink, 1)
   c.restore()
 
-  // Center antique brass reception call bell (cx=461).
+}
+
+function drawCallBell(c: Ctx) {
   const bx = 461
   oval(c, bx + 1.5, 152, 20.5, 6, 'rgba(34,16,12,0.34)')
   oval(c, bx, 149.8, 18.8, 5.4, deskWood.dark, ink, 1.9)
@@ -269,7 +273,9 @@ function drawDesktopProps(c: Ctx) {
   box(c, bx - 3.6, 127.5, 7.2, 5.4, 1.5, brass.shade, ink, 1.5)
   oval(c, bx, 124.5, 5.2, 3.6, brass.bright, ink, 1.6)
 
-  // Right-center antique brass room key resting on the counter.
+}
+
+function drawKey(c: Ctx) {
   local(c, 514, 146.5, 1, 0.08)
   oval(c, -9, 2.2, 6.2, 4.2, 'rgba(34,16,12,0.28)')
   stroke(c, 'rgba(34,16,12,0.28)', 3.2, [-4, 2.2], [17, 2.2])
@@ -332,19 +338,7 @@ function drawDrawerPanel(c: Ctx, x: number, y: number, w: number, h: number) {
   drawDrawerScrollwork(c, x + w * 0.5, y + h * 0.5, w)
 }
 
-// The upper half of the reception island is a cutout. It can stand in
-// front of different walls, with room for the player to go behind it.
-export function receptionPrint(c: Ctx, x: number, base: number, w: number, h: number, open: boolean): void {
-  c.save()
-  c.translate(x, base)
-  c.scale(w / 458, h / 182)
-  c.translate(-232, -235)
-
-  // 1. Back key-rack cabinet and central arched mantel clock.
-  drawKeyCubbyRack(c)
-  drawMantelClock(c)
-
-  // 2. Lower desk carcass, stepped plinth, and grounded corner/pilaster feet (y=174..235).
+function drawCounterFront(c: Ctx, open: boolean) {
   box(c, 238, 174, 446, 52, 3, gradient(c, 174, 226, deskWood.walnut, deskWood.dark), ink, 2.5)
   box(c, 236, 222, 450, 8, 2, deskWood.dark, ink, 2.2)
   hatch(c, 238, 223, 446, 6, 5.5, 'rgba(22,10,8,0.28)', -0.5)
@@ -398,37 +392,44 @@ export function receptionPrint(c: Ctx, x: number, base: number, w: number, h: nu
   } else {
     drawDrawerPanel(c, 399, 183, 124, 37)
   }
+}
 
-  // 3. Foreshortened walnut countertop slab & stepped molded front cornice lip (y=136..176).
-  shape(
-    c,
-    [
-      [242, 136],
-      [680, 136],
-      [690, 158],
-      [232, 158],
-    ],
-    gradient(c, 136, 158, deskWood.mid, deskWood.light, '#cf9059'),
-    ink,
-    2.4
-  )
-  // Subtle back shadow where key rack meets counter & warm wood grain lines.
-  box(c, 286, 136.5, 350, 4.8, 0, 'rgba(42,20,12,0.28)')
-  drawWoodGrain(c, 246, 139, 430, 17, 3, 'rgba(72,36,20,0.22)')
-  stroke(c, 'rgba(255,232,190,0.42)', 1.4, [242, 155.5], [680, 155.5])
-
-  // Heavy stepped front counter molding (y=158..176).
-  box(c, 232, 158, 458, 6.5, 2, deskWood.light, ink, 2)
-  box(c, 235, 164.5, 452, 4.8, 1, deskWood.dark, ink, 1.6)
-  box(c, 234, 169.2, 454, 6.8, 2, gradient(c, 169, 176, deskWood.mid, deskWood.walnut), ink, 2.2)
-  hatch(c, 236, 170.5, 450, 4.5, 6, 'rgba(34,16,10,0.22)', -0.55)
-
-  // 4. Desktop props & twin pleated banker lamps perched cleanly on the counter.
-  drawDesktopProps(c)
-  drawBankerLamp(c, 267)
-  drawBankerLamp(c, 657)
-
-  c.restore()
+export function receptionPrint(context: Ctx, model: Box3D, open: boolean) {
+  const walnut = { front: deskWood.mid, frontDark: deskWood.dark, side: deskWood.walnut, sideDark: deskWood.deep, top: deskWood.light }
+  drawPrism(context, model, { ...walnut, z1: 0.84 })
+  withFaceTransform(context, frontQuad(model, 0, 1, 0, 0.84), 450, 61, target => {
+    target.translate(-236, -174)
+    drawCounterFront(target, open)
+  })
+  drawPrism(context, model, {
+    ...walnut, u0: -0.01, u1: 1.01, v0: -0.02, v1: 1.02, z0: 0.84,
+    topDark: deskWood.mid, highlight: brass.bright,
+  })
+  drawTopGrain(context, model, 0, 1, 0, 1, 1, 4)
+  const rack = () => {
+    drawPrism(context, model, { ...walnut, u0: 0.12, u1: 0.88, v0: 0.08, v1: 0.32, z0: 1, z1: 2.2 })
+    withFaceTransform(context, frontQuad(model, 0.12, 0.88, 1, 2.2, 0.32), 350, 85, target => {
+      target.translate(-286, -53)
+      drawKeyCubbyRack(target)
+      drawMantelClock(target)
+    })
+  }
+  const props = [
+    { across: 0.08, along: 0.5, left: 0, base: 145, paint: (target: Ctx) => drawBankerLamp(target, 0) },
+    { across: 0.3, along: 0.69, left: 366, base: 151, paint: drawRegister },
+    { across: 0.5, along: 0.74, left: 461, base: 151, paint: drawCallBell },
+    { across: 0.68, along: 0.64, left: 542, base: 148, paint: drawKey },
+    { across: 0.92, along: 0.5, left: 0, base: 145, paint: (target: Ctx) => drawBankerLamp(target, 0) },
+  ]
+  if (!model.visNorth) rack()
+  props.sort((first, second) => scaleAtUV(model, first.across, first.along) - scaleAtUV(model, second.across, second.along))
+  for (const prop of props) {
+    local(context, ...pt3(model, prop.across, prop.along, 1), scaleAtUV(model, prop.across, prop.along) * 1.15)
+    context.translate(-prop.left, -prop.base)
+    prop.paint(context)
+    context.restore()
+  }
+  if (model.visNorth) rack()
 }
 
 function drawBroadLeaf(
@@ -745,51 +746,7 @@ function drawCandyJarLid(c: Ctx, cx: number, cy: number) {
   oval(c, cx - 1.5, cy - 14, 1.5, 1.2, '#f9d2b0')
 }
 
-function drawCandyTable(c: Ctx, cx: number, baseY: number, opened: boolean) {
-  // Table ground shadow.
-  oval(c, cx, baseY - 2, 41, 9.5, 'rgba(30,16,14,0.3)')
-
-  // Four curved slender walnut/rattan legs grounded at baseY.
-  const topY = baseY - 56
-  for (const [topOff, footOff, front] of [
-    [-28, -32, false],
-    [28, 32, false],
-    [-19, -24, true],
-    [19, 24, true],
-  ] as const) {
-    const legColor = front ? '#8e5330' : '#653720'
-    stroke(c, ink, 7.6, [cx + topOff, topY + 6], [cx + topOff * 0.9, baseY - 26, cx + footOff, baseY - 2])
-    stroke(c, legColor, 3.8, [cx + topOff, topY + 6], [cx + topOff * 0.9, baseY - 26, cx + footOff, baseY - 2])
-    oval(c, cx + footOff, baseY - 2, 3.5, 2.2, brass.shade, ink, 1.1)
-  }
-
-  // Curved lower rattan stretcher hoop & woven crisscross apron band.
-  oval(c, cx, baseY - 21, 24, 6.2, '', ink, 5.2)
-  oval(c, cx, baseY - 21, 24, 6.2, '', '#a86b3e', 2.4)
-  shape(
-    c,
-    [
-      [cx - 34, topY + 3],
-      [cx + 34, topY + 3],
-      [cx + 31, topY + 14],
-      [cx, topY + 19, cx - 31, topY + 14],
-    ],
-    '#9a5e36',
-    ink,
-    2
-  )
-  for (let wx = cx - 26; wx <= cx + 24; wx += 8) {
-    stroke(c, 'rgba(62,30,16,0.52)', 1.2, [wx, topY + 5], [wx + 6, topY + 15])
-    stroke(c, 'rgba(244,202,146,0.36)', 1.1, [wx + 6, topY + 5], [wx, topY + 15])
-  }
-
-  // Foreshortened oval walnut tabletop rim & surface.
-  oval(c, cx, topY + 3, 44, 14.5, deskWood.dark, ink, 2.4)
-  oval(c, cx, topY, 44, 13.8, gradient(c, topY - 14, topY + 14, '#d3935c', '#ba7946', '#9a5d34'), ink, 2.3)
-  oval(c, cx, topY, 37, 10.2, '', 'rgba(92,48,26,0.35)', 1.2)
-  stroke(c, 'rgba(255,232,188,0.42)', 1.5, [cx - 28, topY - 5], [cx, topY - 10, cx + 28, topY - 5])
-
-  // Glass apothecary candy jar perched on the tabletop.
+function drawCandyJar(c: Ctx, cx: number, topY: number, opened: boolean) {
   const jx = cx + 4
   const jarBaseY = topY + 1
   const jarCenterY = jarBaseY - 22
@@ -952,18 +909,34 @@ function drawSafeLocker(c: Ctx, cx: number, baseY: number, opened: boolean) {
   }
 }
 
-// Standalone hand-drawn side ensemble flanking the hotel reception desk (~180x245 at scale=1).
-// Origin (x, base) sits at the horizontal center and ground baseline of the ensemble.
-export function receptionSide(c: Ctx, x: number, base: number, scale: number, right: boolean, opened: boolean): void {
-  local(c, x, base, scale)
-  if (!right) {
-    drawPottedPlant(c, -2, -88, false)
-    drawVintageSuitcase(c, -58, -1, -0.06, 1)
-    drawCandyTable(c, 18, 0, opened)
-  } else {
-    drawPottedPlant(c, 2, -88, true)
-    drawVintageSuitcase(c, 58, -1, 0.06, -1)
-    drawSafeLocker(c, -14, 0, opened)
+export function receptionSide(context: Ctx, model: Box3D, right: boolean, opened: boolean) {
+  const start = right ? 0.04 : 0.32
+  const end = start + 0.64
+  const center = (start + end) / 2
+  const luggageX = right ? 0.83 : 0.17
+  const decorate = (across: number, along: number, elevation: number, paint: () => void) => {
+    local(context, ...pt3(model, across, along, elevation), scaleAtUV(model, across, along) * 1.12)
+    paint()
+    context.restore()
   }
-  c.restore()
+  const stand = () => {
+    drawPrism(context, model, {
+      u0: start, u1: end, v0: 0.04, v1: 0.96,
+      front: deskWood.mid, frontDark: deskWood.dark, top: deskWood.light,
+      side: deskWood.walnut, sideDark: deskWood.deep, highlight: brass.main,
+    })
+    withFaceTransform(context, frontQuad(model, start, end, 0, 1, 0.96), 104, 90, target => {
+      if (right) drawSafeLocker(target, 52, 90, opened)
+      else drawDrawerPanel(target, 5, 16, 94, 58)
+    })
+    const plant = () => decorate(center, 0.24, 1, () => drawPottedPlant(context, 0, 0, right))
+    if (!model.visNorth) plant()
+    if (!right) decorate(center, 0.75, 1, () => drawCandyJar(context, 0, 0, opened))
+    if (model.visNorth) plant()
+  }
+  const suitcase = () => decorate(luggageX, 0.65, 0, () => drawVintageSuitcase(context, 0, 0, right ? 0.06 : -0.06, right ? -1 : 1))
+  const luggageNear = right ? model.visEast : model.visWest
+  if (!luggageNear) suitcase()
+  stand()
+  if (luggageNear) suitcase()
 }

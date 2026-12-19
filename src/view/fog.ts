@@ -4,6 +4,7 @@ import type { Run } from '../core/model'
 import { terrainLight } from '../core/perception'
 import { offscreenCanvas } from '../platform/host'
 import type { Ctx } from './paint'
+import type { RoomView } from './perspective'
 
 export const fogColor = '#1e1615'
 const night = fogColor
@@ -91,43 +92,6 @@ export function drawFog(c: Ctx, run: Run) {
   c.drawImage(mask, -0.5, -0.5, mask.width, mask.height)
 }
 
-export function drawClampedFogStrip(
-  c: Ctx,
-  mask: HTMLCanvasElement,
-  sx: number,
-  sy: number,
-  sw: number,
-  sh: number,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number,
-) {
-  if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return
-  const x0 = Math.max(0, sx)
-  const x1 = Math.min(mask.width, sx + sw)
-  const y0 = Math.max(0, sy)
-  const y1 = Math.min(mask.height, sy + sh)
-  if (x1 <= x0 || y1 <= y0) {
-    c.fillStyle = night
-    c.fillRect(dx, dy, dw, dh)
-    return
-  }
-  const rx = dw / sw
-  const ry = dh / sh
-  const innerX = dx + (x0 - sx) * rx
-  const innerY = dy + (y0 - sy) * ry
-  const innerW = (x1 - x0) * rx
-  const innerH = (y1 - y0) * ry
-  if (x0 > sx || x1 < sx + sw || y0 > sy || y1 < sy + sh) {
-    c.fillStyle = night
-    if (innerX > dx) c.fillRect(dx, dy, innerX - dx + 0.5, dh)
-    if (innerX + innerW < dx + dw) c.fillRect(innerX + innerW - 0.5, dy, dx + dw - (innerX + innerW) + 0.5, dh)
-    if (innerY > dy) c.fillRect(dx, dy, dw, innerY - dy + 0.5)
-    if (innerY + innerH < dy + dh) c.fillRect(dx, innerY + innerH - 0.5, dw, dy + dh - (innerY + innerH) + 0.5)
-  }
-  c.drawImage(mask, x0, y0, x1 - x0, y1 - y0, innerX, innerY, innerW, innerH)
-}
 
 export function cellFogAlpha(state: FogState, x: number, y: number) {
   const col = Math.max(0, Math.min(state.width - 1, Math.round(x)))
@@ -217,154 +181,60 @@ export function exploredWallRuns(
 }
 
 let scratch: HTMLCanvasElement | undefined
-let scratchCtx: CanvasRenderingContext2D | undefined
-let strip: HTMLCanvasElement | undefined
-let stripCtx: CanvasRenderingContext2D | undefined
 
-function ensureScratch(w: number, h: number) {
-  const width = Math.max(1, Math.ceil(w))
-  const height = Math.max(1, Math.ceil(h))
-  if (!scratch) {
-    scratch = offscreenCanvas(width, height)
-    scratchCtx = scratch.getContext('2d')!
-  } else {
-    if (scratch.width < width) scratch.width = Math.max(width, scratch.width * 2)
-    if (scratch.height < height) scratch.height = Math.max(height, scratch.height * 2)
-  }
-  return { canvas: scratch, ctx: scratchCtx! }
-}
-
-function ensureStrip(w: number, h: number) {
-  if (!strip) {
-    strip = offscreenCanvas(w, h)
-    stripCtx = strip.getContext('2d')!
-  } else {
-    if (strip.width !== w) strip.width = w
-    if (strip.height !== h) strip.height = h
-  }
-  return { canvas: strip, ctx: stripCtx! }
-}
-
-// Paint an upright 2.5D object into an offscreen buffer and tint its own pixels
-// with the exact fog gradient along its footprint so it stays opaque while fading
-// seamlessly into darkness (and never gets darkened by fog behind it).
 export function paintWithFog(
-  c: Ctx,
+  context: Ctx,
+  view: RoomView,
   bounds: { x: number; y: number; w: number; h: number },
   state: FogState,
   rect: Point,
-  axis: 'horizontal' | 'vertical',
-  alphaScale: number,
+  opacity: number,
   paint: (target: Ctx) => void,
 ) {
-  const pad = 16
-  const bx = Math.floor(bounds.x - pad)
-  const by = Math.floor(bounds.y - pad)
-  const bw = Math.ceil(bounds.w + pad * 2)
-  const bh = Math.ceil(bounds.h + pad * 2)
-  if (bw <= 0 || bh <= 0) return
-  const matrix = typeof c.getTransform === 'function' ? c.getTransform() : undefined
-  const dpr = matrix ? Math.max(1, Math.min(2, Math.hypot(matrix.a, matrix.b))) : 1
-  const pw = Math.ceil(bw * dpr)
-  const ph = Math.ceil(bh * dpr)
-  const { canvas, ctx } = ensureScratch(pw, ph)
-  ctx.save()
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
-  ctx.clearRect(0, 0, pw, ph)
-  ctx.setTransform(dpr, 0, 0, dpr, -bx * dpr, -by * dpr)
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  paint(ctx)
-  ctx.restore()
+  const originX = Math.max(0, Math.floor(bounds.x - 16))
+  const originY = Math.max(0, Math.floor(bounds.y - 16))
+  const width = Math.min(view.width, Math.ceil(bounds.x + bounds.w + 16)) - originX
+  const height = Math.min(view.height, Math.ceil(bounds.y + bounds.h + 16)) - originY
+  if (width <= 0 || height <= 0) return
+  const matrix = context.getTransform?.()
+  const ratio = matrix ? Math.max(1, Math.min(2, matrix.a)) : 1
+  const pixelsWide = Math.ceil(width * ratio)
+  const pixelsHigh = Math.ceil(height * ratio)
+  scratch ??= offscreenCanvas(pixelsWide, pixelsHigh)
+  if (scratch.width < pixelsWide) scratch.width = Math.ceil(pixelsWide / 128) * 128
+  if (scratch.height < pixelsHigh) scratch.height = Math.ceil(pixelsHigh / 128) * 128
+  const target = scratch.getContext('2d')!
+  target.save()
+  target.setTransform(1, 0, 0, 1, 0, 0)
+  target.clearRect(0, 0, pixelsWide, pixelsHigh)
+  target.setTransform(ratio, 0, 0, ratio, -originX * ratio, -originY * ratio)
+  target.lineCap = target.lineJoin = 'round'
+  paint(target)
 
-  const [l, t, r = l, b = t] = rect
-  const left = Math.max(0, Math.floor(l))
-  const right = Math.min(state.width - 1, Math.ceil(r))
-  const top = Math.max(0, Math.floor(t))
-  const bottom = Math.min(state.height - 1, Math.ceil(b))
-
-  if (axis === 'horizontal') {
-    const cols = Math.max(1, right - left + 1)
-    const { canvas: fogBar, ctx: barCtx } = ensureStrip(cols, 1)
-    barCtx.clearRect(0, 0, cols, 1)
-    barCtx.fillStyle = night
-    let firstAlpha = 0
-    let lastAlpha = 0
-    for (let col = left; col <= right; col++) {
-      let minAlpha = 255
-      for (let row = top; row <= bottom; row++) {
-        const value = state.alpha[row * state.width + col]
-        if (value < minAlpha) minAlpha = value
-      }
-      if (col === left) firstAlpha = minAlpha
-      if (col === right) lastAlpha = minAlpha
-      if (minAlpha > 0) {
-        barCtx.globalAlpha = minAlpha / 255
-        barCtx.fillRect(col - left, 0, 1, 1)
-      }
+  const [left, top, right = left, bottom = top] = rect
+  const vertical = bottom - top > right - left
+  const length = vertical ? bottom - top + 1 : right - left + 1
+  const middleX = (left + right) / 2
+  const middleY = (top + bottom) / 2
+  const start = vertical ? view.project(middleX, top - 0.5) : view.project(left - 0.5, middleY)
+  const end = vertical ? view.project(middleX, bottom + 0.5) : view.project(right + 0.5, middleY)
+  const tint = target.createLinearGradient(...start, ...end)
+  for (let index = 0; index < length; index++) {
+    let alpha = 255
+    const crossStart = vertical ? left : top
+    const crossEnd = vertical ? right : bottom
+    for (let cross = crossStart; cross <= crossEnd; cross++) {
+      const value = vertical ? cellFogAlpha(state, cross, top + index) : cellFogAlpha(state, left + index, cross)
+      alpha = Math.min(alpha, value)
     }
-    barCtx.globalAlpha = 1
-    ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.imageSmoothingEnabled = true
-    const innerX = (bounds.x - bx) * dpr
-    const innerW = Math.max(1, bounds.w * dpr)
-    ctx.fillStyle = night
-    if (firstAlpha > 0 && innerX > 0) {
-      ctx.globalAlpha = firstAlpha / 255
-      ctx.fillRect(0, 0, innerX, ph)
-    }
-    if (lastAlpha > 0 && innerX + innerW < pw) {
-      ctx.globalAlpha = lastAlpha / 255
-      ctx.fillRect(innerX + innerW, 0, pw - (innerX + innerW), ph)
-    }
-    ctx.globalAlpha = 1
-    ctx.drawImage(fogBar, 0, 0, cols, 1, innerX, 0, innerW, ph)
-    ctx.restore()
-  } else {
-    const rows = Math.max(1, bottom - top + 1)
-    const { canvas: fogBar, ctx: barCtx } = ensureStrip(1, rows)
-    barCtx.clearRect(0, 0, 1, rows)
-    barCtx.fillStyle = night
-    let firstAlpha = 0
-    let lastAlpha = 0
-    for (let row = top; row <= bottom; row++) {
-      let minAlpha = 255
-      for (let col = left; col <= right; col++) {
-        const value = state.alpha[row * state.width + col]
-        if (value < minAlpha) minAlpha = value
-      }
-      if (row === top) firstAlpha = minAlpha
-      if (row === bottom) lastAlpha = minAlpha
-      if (minAlpha > 0) {
-        barCtx.globalAlpha = minAlpha / 255
-        barCtx.fillRect(0, row - top, 1, 1)
-      }
-    }
-    barCtx.globalAlpha = 1
-    ctx.save()
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.globalCompositeOperation = 'source-atop'
-    ctx.imageSmoothingEnabled = true
-    const innerY = (bounds.y - by) * dpr
-    const innerH = Math.max(1, bounds.h * dpr)
-    ctx.fillStyle = night
-    if (firstAlpha > 0 && innerY > 0) {
-      ctx.globalAlpha = firstAlpha / 255
-      ctx.fillRect(0, 0, pw, innerY)
-    }
-    if (lastAlpha > 0 && innerY + innerH < ph) {
-      ctx.globalAlpha = lastAlpha / 255
-      ctx.fillRect(0, innerY + innerH, pw, ph - (innerY + innerH))
-    }
-    ctx.globalAlpha = 1
-    ctx.drawImage(fogBar, 0, 0, 1, rows, 0, innerY, pw, innerH)
-    ctx.restore()
+    tint.addColorStop((index + 0.5) / length, 'rgba(30,22,21,' + alpha / 255 + ')')
   }
-
-  c.save()
-  c.globalAlpha *= alphaScale
-  c.drawImage(canvas, 0, 0, pw, ph, bx, by, bw, bh)
-  c.restore()
+  target.globalCompositeOperation = 'source-atop'
+  target.fillStyle = tint
+  target.fillRect(originX, originY, width, height)
+  target.restore()
+  context.save()
+  context.globalAlpha *= opacity
+  context.drawImage(scratch, 0, 0, pixelsWide, pixelsHigh, originX, originY, width, height)
+  context.restore()
 }

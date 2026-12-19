@@ -13,7 +13,7 @@ import {
   type Item,
   type Vec,
 } from './config'
-import { axis, center, distance, floorFor, mouseTerrain, move, passagesFor, same, shelter, steps, within } from './grid'
+import { axis, center, distance, floorFor, mouseTerrain, move, passagesFor, same, shelter, steer, steps, within } from './grid'
 import { levelOf, swipeSec } from './level'
 import { addToLootGrid, lootGrid } from './lootGrid'
 import { recordPickup, updateGuard } from './missions'
@@ -310,7 +310,10 @@ function complete(run: Run, action: Action, events: Events) {
 function updateMouse(run: Run, input: Input, events: Events) {
   const { stamina, satiety, noise } = mouse
   const { x = 0, y = 0, sprint = false } = input
-  const dir = axis(x, y, run.facing)
+  const strength = input.manual ? Math.hypot(x, y) : Math.max(Math.abs(x), Math.abs(y))
+  const dir: [number, number] = input.manual && strength >= rules.sneakThreshold[0]
+    ? [x / strength, y / strength]
+    : axis(x, y, run.facing)
   const moving = !!(dir[0] || dir[1])
   if (input.command) begin(run, input.command, events)
   if (moving) {
@@ -324,12 +327,13 @@ function updateMouse(run: Run, input: Input, events: Events) {
     ? 'idle'
     : sprint && canSprint
       ? 'sprint'
-      : Math.max(Math.abs(x), Math.abs(y)) <= rules.sneakThreshold[1]
+      : strength <= rules.sneakThreshold[1] + 1e-9
         ? 'sneak'
         : 'walk'
   if (run.gait !== 'idle') {
     const before = [...run.pos]
-    move(run.pos, dir, (mouse.speed[run.gait] * weightFactor(run)) / hz, mouseTerrain(run))
+    const advance = input.manual ? steer : move
+    advance(run.pos, dir, (mouse.speed[run.gait] * weightFactor(run)) / hz, mouseTerrain(run))
     if (same(before, run.pos)) run.gait = 'idle'
     else explore(run)
   }

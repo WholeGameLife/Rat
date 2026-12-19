@@ -8,6 +8,7 @@ import { buy, buyCard, depart, equipBag, equipSensor, fresh, sell, settle, trial
 import { sensorNames, type SensorSlot } from './core/sensors'
 import { blockedExit, editPocket, foundLoot, nearby, nearPassage, tick } from './core/sim'
 import { Store } from './platform/store'
+import { RoomCamera } from './view/perspective'
 import type { Ripple } from './view/world'
 
 export type Panel = 'home' | 'maps' | 'routes' | 'run' | 'pause' | 'receipt' | 'guide' | 'debug' | 'stash' | 'album' | 'upgrades' | 'shop' | 'gear' | 'bag'
@@ -19,6 +20,7 @@ export type BagDrag = {
 }
 
 export class Session {
+  readonly camera = new RoomCamera()
   profile = fresh()
   panel: Panel = 'home'
   error?: 'read' | 'save' | 'corrupt'
@@ -39,13 +41,18 @@ export class Session {
   private showingMap = false
   get mapOpen() { return this.showingMap }
   set mapOpen(value: boolean) {
-    if (value) this.cancelApproach()
+    if (value) {
+      this.cancelApproach()
+      this.camera.cancelDrag()
+      this.cameraStick = undefined
+    }
     this.showingMap = value
   }
   mapTouch?: { id: number; start: number }
   sprintTouch?: number
   exitTouch?: number
   stick?: Stick
+  cameraStick?: Stick
   sprint = false
   keys = new Set<string>()
   commands: Command[] = []
@@ -122,12 +129,15 @@ export class Session {
   }
 
   ask(message: string, ok: string, confirm: () => void) {
+    this.camera.cancelDrag()
+    this.cameraStick = undefined
     this.cancelApproach()
     this.prompt = { message, ok, confirm }
   }
 
   launch(start: Start = 'normal', carry?: ItemId) {
     this.release()
+    this.camera.reset()
     this.start = start
     if (__DEBUG__ && start !== 'normal') {
       this.normal ??= this.profile
@@ -240,8 +250,10 @@ export class Session {
   }
 
   release() {
+    this.camera.cancelDrag()
     if (this.panel === 'bag') this.closeBag()
     this.stick = undefined
+    this.cameraStick = undefined
     this.sprintTouch = this.mapTouch = this.exitTouch = undefined
     this.keys.clear()
     this.sprint = this.mapOpen = false
@@ -258,6 +270,8 @@ export class Session {
     if (this.run.action && this.run.action.type !== 'search') return
     // Finishing the last search slot must not reset an in-progress drag or rotation.
     if (this.panel === 'bag' && this.site === site) return
+    this.camera.cancelDrag()
+    this.cameraStick = undefined
     this.cancelApproach()
     this.panel = 'bag'
     this.site = site
@@ -398,8 +412,9 @@ export class Session {
     if (!this.active) return
     const down = (a: string, b: string) => Number(this.keys.has(a) || this.keys.has(b))
     const factor = down('ControlLeft', 'ControlRight') ? 0.3 : 1
-    let x = this.stick?.dx ?? (down('ArrowRight', 'KeyD') - down('ArrowLeft', 'KeyA')) * factor
-    let y = this.stick?.dy ?? (down('ArrowDown', 'KeyS') - down('ArrowUp', 'KeyW')) * factor
+    const horizontal = this.stick?.dx ?? (down('ArrowRight', 'KeyD') - down('ArrowLeft', 'KeyA')) * factor
+    const vertical = this.stick?.dy ?? (down('ArrowDown', 'KeyS') - down('ArrowUp', 'KeyW')) * factor
+    let [x, y] = this.camera.worldDirection(horizontal, vertical)
     const sprint = this.sprint || !!down('ShiftLeft', 'ShiftRight')
     const command = this.commands.shift()
     const run = this.run
@@ -417,7 +432,7 @@ export class Session {
       }
     }
     if (__DEBUG__ && command) console.info('动作', run.version, run.id, run.seed, run.frame + 1, command)
-    const events = tick(run, { x, y, sprint, command })
+    const events = tick(run, { x, y, manual: !this.approach, sprint, command })
     if (events.outcome) {
       this.release()
       this.toast = ''

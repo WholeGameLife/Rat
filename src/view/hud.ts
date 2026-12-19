@@ -67,6 +67,17 @@ function status(ui: UI, app: Session, screen: Screen) {
   inkBox(c, edge - 4, 63, 209, 29, 4, paper, ink, 2.4)
   text(c, room ? map.name + '  ·  ' + room.name : map.name, edge + 103, 78, 16, ink, 'center', '', 0, 182)
   mapButton(ui, app, width / 2, 26)
+  const compassX = edge + 236
+  local(c, compassX, 78)
+  oval(c, 0, 1, 21, 21, glass, ink, 2)
+  oval(c, 0, 0, 18, 18, '', gold, 1.2)
+  c.rotate(-app.camera.yaw)
+  shape(c, [[-5, 1], [0, -14], [5, 1]], palette.terracottaLight, ink, 1.2)
+  shape(c, [[-5, 1], [0, 13], [5, 1]], paper, ink, 1.2)
+  oval(c, 0, 0, 2.5, 2.5, gold, ink, 1)
+  c.restore()
+  text(c, '北', compassX - 14 * Math.sin(app.camera.yaw), 78 - 14 * Math.cos(app.camera.yaw), 10, paper, 'center', ink, 2)
+  ui.zone(compassX - 22, 55, 45, 46, () => app.camera.reset())
 
   // Keep the pocket and pause controls clear of WeChat's native menu capsule.
   const pauseX = width - edge - 38
@@ -99,8 +110,8 @@ function cue(ui: UI, app: Session, screen: Screen, activeView?: RoomView) {
   const { width, height, edge } = screen
   const signal = footstepSignal(run)
   const compact = signal && signal.steps < 3 && canSee(run, signal.pos)
-  if (signal && compact) soundDial(c, signal, width / 2 - 128, 29)
-  const view = activeView ?? new RoomView(run, width, height, edge)
+  const view = activeView ?? new RoomView(run, width, height, edge, undefined, app.camera.yaw, app.camera.pitch)
+  if (signal && compact) soundDial(c, { ...signal, angle: signal.angle - view.yaw }, width / 2 - 128, 29)
   const { footX: x, footY: y } = view
   const exposure = Math.max(...watchers(run).map(o => o.exposure)) / (unit * owner.exposureMax)
   guardProgress(c, run.mission, width / 2, height - 55)
@@ -121,7 +132,7 @@ function cue(ui: UI, app: Session, screen: Screen, activeView?: RoomView) {
       gnaw: '咔嚓咔嚓', burrow: '钻进去', timer: '拧钟', extract: '钻洞中', unlock: '刷卡中',
     }[action.type]
     const px = clamp(x, edge + 83, width - edge - 83)
-    const below = signal ? Math.sin(signal.angle) < 0 : action.type === 'gnaw' ? run.facing[1] <= 0 : y <= 202
+    const below = signal ? Math.sin(signal.angle - view.yaw) < 0 : action.type === 'gnaw' ? view.rotateVector(...run.facing)[1] <= 0 : y <= 202
     const py = below || y < 228 ? y + 18 : y - 164
     box(c, px - 77, py, 154, 46, 14, glass)
     text(c, `${label}  ${((action.duration - action.elapsed) / hz).toFixed(1)}秒`, px, py + 15, 16, paper)
@@ -138,10 +149,12 @@ function tunnelControls(ui: UI, app: Session, right: number, bottom: number) {
   const x = right - 153
   const y = bottom - 283
   if (open) {
-    const vertical = p.a[0] === p.b[0]
+    const direction = app.camera.yaw
+    const angle = Math.atan2(p.b[1] - p.a[1], p.b[0] - p.a[0]) - direction
+    const axis = (Math.round(angle / (Math.PI / 4)) + 8) % 4
     box(c, x, y, 140, 62, 18, glass, mint, 2)
     text(c, inside ? '已藏好' : '鼠道已通', x + 70, y + 19, 18, mint)
-    text(c, vertical ? '上下穿行' : '左右穿行', x + 70, y + 43, 15, paper)
+    text(c, ['左右穿行', '左上 ↔ 右下', '上下穿行', '左下 ↔ 右上'][axis], x + 70, y + 43, 15, paper)
   } else {
     const { anger, hearing } = alertness(app.run)
     const added = Math.min(owner.anger.perBreach, owner.anger.max - anger)
@@ -186,6 +199,33 @@ function controls(ui: UI, app: Session, screen: Screen) {
   oval(c, sx, sy + 2, 27, 27, ink)
   oval(c, sx, sy, 26, 26, palette.teal, ink, 2.5)
   paw(c, sx, sy, 1.28, ink)
+  const cameraStick = app.cameraStick
+  // Keep the camera control above the lower-right action stack so the
+  // tunnel, search, bag and sprint buttons remain independently tappable.
+  const cameraX = cameraStick?.x ?? width - edge - 240
+  const cameraY = cameraStick?.y ?? Math.max(145, height * 0.24)
+  ui.zone(cameraX - 65, cameraY - 65, 130, 130, (id, px, py) => {
+    if (!app.cameraStick) app.cameraStick = { id, x: px, y: py, dx: 0, dy: 0 }
+  })
+  text(c, '转镜', cameraX, cameraY - 76, 15, paper, 'center', ink, 2)
+  oval(c, cameraX, cameraY + 3, 63, 63, '#251c17ad')
+  oval(c, cameraX, cameraY, 62, 62, '#d6c4d5bd', ink, 2.8)
+  oval(c, cameraX, cameraY, 58, 58, '', palette.burgundy, 1.2)
+  c.setLineDash?.([2, 4])
+  oval(c, cameraX, cameraY, 40, 40, '', palette.burgundy, 1.3)
+  c.setLineDash?.([])
+  for (let i = 0; i < 4; i++) {
+    local(c, cameraX, cameraY, 1, (i * tau) / 4)
+    shape(c, [[44, -6], [53, 0], [44, 6], [46, 0]], ink)
+    c.restore()
+  }
+  const cameraDx = cameraStick?.dx ?? 0
+  const cameraDy = cameraStick?.dy ?? 0
+  const cameraSx = cameraX + cameraDx * 54
+  const cameraSy = cameraY + cameraDy * 54
+  oval(c, cameraSx, cameraSy + 2, 27, 27, ink)
+  oval(c, cameraSx, cameraSy, 26, 26, palette.terracottaLight, ink, 2.5)
+  text(c, '⟳', cameraSx, cameraSy + 1, 22, paper, 'center', '', 0)
   const right = width - edge
   const bx = right - 84
   const by = height - 164

@@ -100,13 +100,13 @@ function leatherShoe(c: Ctx, id: 'hotel' | 'metro', back: boolean) {
 
 export function drawPatrol(c: Ctx, run: Run, o: Owner, t: number, view: RoomView) {
   const [x, y] = view.project(...o.pos)
-  const [dx, dy] = o.facing
+  const [dx, dy] = view.rotateVector(...o.facing)
   const chase = o.mode === 'chase'
   const moving = o.moving && !o.wait
   const phase = t * (chase ? 11 : 7) * (1 + alertness(run).speedPercent / 100)
   const stride = moving ? Math.sin(phase) * (chase ? 18 : 13) : 0
   const lift = moving ? Math.cos(phase) * (chase ? 15 : 10) : 0
-  const scale = clamp(view.scaleAt(o.pos[1]), 0.72, 1.24) * 1.28
+  const scale = clamp(view.scaleAtPoint(...o.pos), 0.72, 1.24) * 1.28
   local(c, x, y, scale)
   oval(c, 0, 2, 58, 12, '#341e1d49')
   // Draw the nearer leg last as the patrol turns or walks toward the player.

@@ -47,7 +47,7 @@ export type Action = {
   elapsed: number
   revealAt?: number[]
 }
-export type Input = { x?: number; y?: number; sprint?: boolean; command?: Command }
+export type Input = { x?: number; y?: number; manual?: boolean; sprint?: boolean; command?: Command }
 export type Container = {
   opened: boolean
   loot: Item[]

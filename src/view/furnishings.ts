@@ -5,7 +5,8 @@ import {
   drawStudRow,
   drawTopGrain,
   drawTurnedLeg3D,
-  ELLIPSE_RATIO,
+  isFrontFacing,
+  withFaceTransform,
   isBedSite,
   isDiningTableSite,
   isSoftPileSite,
@@ -28,7 +29,7 @@ import {
   stroke,
   type Ctx,
 } from './paint'
-import { frontQuad, pt3, scaleAtV, topQuad, type Box3D } from './perspective'
+import { backQuad, depthAtUV, frontQuad, pt3, roundSection, scaleAtUV, scaleAtV, sideQuad, tile, topQuad, type Box3D } from './perspective'
 
 const wood = {
   walnut: '#75462c',
@@ -113,42 +114,49 @@ function drawBed(c: Ctx, b: Box3D, open: boolean) {
     front: wood.walnut, frontDark: wood.walnutDark,
     top: wood.walnutLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
   })
+  const headboard = () => {
+    drawPrism(c, b, {
+      v0: 0, v1: 0.16, z0: 0.35, z1: 1.56,
+      front: wood.walnutLight, frontDark: wood.walnut,
+      top: wood.pumpkinLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
+      highlight: 'rgba(244,218,166,0.45)',
+    })
+    const panel = frontQuad(b, 0.08, 0.92, 0.85, 1.42, 0.16)
+    if (isFrontFacing(panel)) shape(c, panel, wood.walnutDark, brass.main, 1.4)
+  }
+  if (!b.visNorth) headboard()
+  const footboard = () => {
+    drawPrism(c, b, {
+      u0: 0, u1: 1, v0: 0.95, v1: 1.0, z0: 0.16, z1: 0.62,
+      front: wood.walnut, frontDark: wood.walnutDark,
+      top: wood.walnutLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
+    })
+  }
+  if (!b.visSouth) footboard()
   drawPrism(c, b, {
-    v0: 0, v1: 0.16, z0: 0.35, z1: 1.56,
-    front: wood.walnutLight, frontDark: wood.walnut,
-    top: wood.pumpkinLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
-    highlight: 'rgba(244,218,166,0.45)',
-  })
-  const hb = quadBounds(frontQuad(b, 0.08, 0.92, 0.85, 1.42, 0.16))
-  if (hb.w > 24 && hb.h > 10) box(c, hb.x, hb.y, hb.w, hb.h, 4, wood.walnutDark, brass.main, 1.4)
-  drawPrism(c, b, {
-    u0: 0.04, u1: 0.96, v0: 0.14, v1: 0.96, z0: 0.44, z1: 0.84,
+    u0: 0.04, u1: 0.96, v0: 0.14, v1: 0.95, z0: 0.44, z1: 0.84,
     front: fabric.creamShade, frontDark: '#c9b38f',
     top: fabric.cream, topDark: fabric.creamShade,
     side: '#b7a17d', sideDark: '#947e5c',
   })
   drawPrism(c, b, {
-    u0: 0.02, u1: 0.98, v0: 0.38, v1: 1.0, z0: 0.34, z1: 0.96,
+    u0: 0.02, u1: 0.98, v0: 0.38, v1: 0.95, z0: 0.34, z1: 0.96,
     front: fabric.peacock, frontDark: fabric.peacockDark,
     top: fabric.peacockLight, topDark: fabric.peacock,
     side: fabric.peacockDark, sideDark: fabric.peacockDeep,
     highlight: 'rgba(235,244,238,0.35)',
   })
   shape(c, topQuad(b, 0.03, 0.97, 0.36, 0.49, 0.98), fabric.cream, ink, 1.9 * Math.min(1, s))
-  const pScale = Math.min(0.95, ((b.tbr[0] - b.tbl[0]) / 230) * Math.max(0.7, b.sBack))
   for (const [u, tilt, warm] of [[0.3, -0.1, false], [0.7, 0.1, true]] as const) {
     const p = pt3(b, u, 0.25, 1.02)
-    throwPillow(c, p[0], p[1], tilt, pScale, warm)
+    throwPillow(c, p[0], p[1], tilt, 0.95 * scaleAtUV(b, u, 0.25, 1), warm)
   }
-  drawPrism(c, b, {
-    u0: 0, u1: 1, v0: 0.93, v1: 1.0, z0: 0.16, z1: 0.62,
-    front: wood.walnut, frontDark: wood.walnutDark,
-    top: wood.walnutLight, side: wood.walnutDark,
-  })
+  if (b.visSouth) footboard()
   if (open) {
     const lp = pt3(b, 0.68, 0.72, 1.0)
     itemIcon(c, 'lint', lp[0], lp[1], 0.7 * scaleAtV(b, 0.72))
   }
+  if (b.visNorth) headboard()
 }
 
 function drawSoftPile(c: Ctx, b: Box3D, open: boolean) {
@@ -189,27 +197,50 @@ export function drawUpholstery(c: Ctx, b: Box3D, site: Site, open: boolean) {
     front: railWood, frontDark: wood.walnutDark,
     top: railLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
   })
-  drawStudRow(c, pt3(b, 0.12, 0.96, 0.27), pt3(b, 0.88, 0.96, 0.27), Math.max(4, Math.min(10, b.cols)), 2.1 * s)
+  if (b.visSouth) drawStudRow(c, pt3(b, 0.12, 0.96, 0.27), pt3(b, 0.88, 0.96, 0.27), Math.max(4, Math.min(10, b.cols)), 2.1 * s)
 
-  drawPrism(c, b, {
-    u0: 0.03, u1: 0.97, v0: 0.0, v1: 0.28, z0: 0.36, z1: 1.48,
-    front: main, frontDark: frontShade,
-    top: topWash, topDark: main,
-    side: frontShade, sideDark: deep,
-    highlight: 'rgba(255,232,190,0.35)',
-  })
-  drawPrism(c, b, {
-    u0: 0.05, u1: 0.95, v0: 0.02, v1: 0.24, z0: 1.44, z1: 1.58,
-    front: railLight, frontDark: railWood,
-    top: wood.pumpkinLight, side: wood.walnutDark,
-  })
+  const backrest = () => {
+    drawPrism(c, b, {
+      u0: 0.03, u1: 0.97, v0: 0.0, v1: 0.28, z0: 0.36, z1: 1.48,
+      front: main, frontDark: frontShade,
+      top: topWash, topDark: main,
+      side: frontShade, sideDark: deep,
+      highlight: 'rgba(255,232,190,0.35)',
+    })
+    drawPrism(c, b, {
+      u0: 0.05, u1: 0.95, v0: 0.02, v1: 0.24, z0: 1.44, z1: 1.58,
+      front: railLight, frontDark: railWood,
+      top: wood.pumpkinLight, side: wood.walnutDark,
+    })
+    if (b.visSouth) drawStudRow(c, pt3(b, 0.23, 0.28, 1.14), pt3(b, 0.77, 0.28, 1.14), 3, 3.4 * s)
+    if (b.visNorth) shape(c, backQuad(b, 0.08, 0.92, 0.52, 1.32), main, deep, 2 * s)
+  }
+  if (!b.visNorth) backrest()
 
   const armU = Math.min(0.16, Math.max(0.1, 0.9 / Math.max(4, b.cols)))
+  const arm = (u0: number, u1: number) => {
+    drawPrism(c, b, {
+      u0, u1, v0: 0.06, v1: 1.0, z0: 0.3, z1: 1.06,
+      front: frontShade, frontDark: deep,
+      top: topWash, topDark: main,
+      side: frontShade, sideDark: deep,
+    })
+    if (!b.visSouth) return
+    const span = (u1 - u0) * b.cols * tile
+    withFaceTransform(c, frontQuad(b, u0, u1, 0.3, 1.06), span, b.rise * 0.76, target => {
+      const radius = Math.min(11, span * 0.32)
+      oval(target, span / 2, b.rise * 0.34, radius, radius, railLight, ink, 1.6)
+      oval(target, span / 2, b.rise * 0.34, radius * 0.45, radius * 0.45, brass.main, ink, 1)
+    })
+  }
+  if (!b.visWest) arm(0, armU)
+  if (!b.visEast) arm(1 - armU, 1)
   const count = b.cols >= 8 ? 3 : 2
   const seatSpan = (1 - armU * 2) / count
-  for (let i = 0; i < count; i++) {
-    const u0 = armU + i * seatSpan + 0.008
-    const u1 = armU + (i + 1) * seatSpan - 0.008
+  for (let index = 0; index < count; index++) {
+    const seat = b.visWest ? count - 1 - index : index
+    const u0 = armU + seat * seatSpan + 0.008
+    const u1 = armU + (seat + 1) * seatSpan - 0.008
     drawPrism(c, b, {
       u0, u1, v0: 0.26, v1: 0.98, z0: 0.36, z1: 0.78,
       front: frontShade, frontDark: deep,
@@ -218,37 +249,20 @@ export function drawUpholstery(c: Ctx, b: Box3D, site: Site, open: boolean) {
       highlight: 'rgba(255,244,218,0.28)',
       hatchFront: true,
     })
-    const tuft = pt3(b, (u0 + u1) * 0.5, 0.28, 1.14)
-    oval(c, tuft[0], tuft[1], 3.4 * s, 3.4 * s, brass.main, ink, 1.3 * s)
   }
-
-  const arms: Array<[number, number]> = b.cheek > 0
-    ? [[0, armU], [1 - armU, 1]]
-    : [[1 - armU, 1], [0, armU]]
-  for (const [u0, u1] of arms) {
-    drawPrism(c, b, {
-      u0, u1, v0: 0.06, v1: 1.0, z0: 0.3, z1: 1.06,
-      front: frontShade, frontDark: deep,
-      top: topWash, topDark: main,
-      side: frontShade, sideDark: deep,
-    })
-    const med = pt3(b, (u0 + u1) * 0.5, 1.0, 0.72)
-    const r = Math.max(4, Math.min(11, (b.fr[0] - b.fl[0]) * armU * 0.32))
-    oval(c, med[0], med[1], r, r, railLight, ink, 1.6 * s)
-    oval(c, med[0], med[1], r * 0.45, r * 0.45, brass.main, ink, 1 * s)
+  const pillow = (across: number, along: number, angle: number, warm: boolean) => {
+    const point = pt3(b, across, along, 0.92)
+    throwPillow(c, ...point, angle, 0.88 * scaleAtUV(b, across, along, 0.92), warm)
   }
-
-  const pScale = Math.min(0.88, ((b.fr[0] - b.fl[0]) / 320) * Math.max(0.75, s))
-  if (pScale > 0.32) {
-    const p1 = pt3(b, armU + seatSpan * 0.45, 0.52, 0.92)
-    const p2 = pt3(b, 1 - armU - seatSpan * 0.45, 0.56, 0.9)
-    throwPillow(c, p1[0], p1[1], -0.18, pScale, true)
-    throwPillow(c, p2[0], p2[1], 0.16, pScale * 0.92, false)
-  }
+  pillow(armU + seatSpan * 0.45, 0.52, -0.18, true)
+  pillow(1 - armU - seatSpan * 0.45, 0.56, 0.16, false)
   if (open) {
     const p = pt3(b, 0.65, 0.85, 0.8)
     itemIcon(c, 'lint', p[0], p[1], 0.7 * s)
   }
+  if (b.visWest) arm(0, armU)
+  if (b.visEast) arm(1 - armU, 1)
+  if (b.visNorth) backrest()
 }
 
 function elevationTeacup(c: Ctx, x: number, y: number, scale: number) {
@@ -295,14 +309,18 @@ function elevationPlate(c: Ctx, x: number, y: number, scale: number, kind?: 'toa
 export function drawTable(c: Ctx, b: Box3D, site: Site) {
   const dining = isDiningTableSite(site)
   const s = b.sFront
-  for (const u of [0.1, 0.9]) drawTurnedLeg3D(c, b, u, 0.12, 0.82, 11, wood.walnutDeep)
+  const legs = (front: boolean) => {
+    const along = front ? 0.9 : 0.12
+    for (const across of [0.1, 0.9]) drawTurnedLeg3D(c, b, across, along, 0.84, front ? 13 : 11, front ? wood.walnut : wood.walnutDeep)
+    if (front && dining && b.cols >= 10) drawTurnedLeg3D(c, b, 0.5, along, 0.84, 12, wood.walnutDark)
+  }
+  legs(b.visNorth)
   drawPrism(c, b, {
     u0: 0.1, u1: 0.9, v0: 0.14, v1: 0.86, z0: 0.24, z1: 0.34,
     front: wood.walnutDark, top: wood.walnut, side: wood.walnutDeep,
     weight: 1.8,
   })
-  for (const u of [0.1, 0.9]) drawTurnedLeg3D(c, b, u, 0.9, 0.84, 13, wood.walnut)
-  if (dining && b.cols >= 10) drawTurnedLeg3D(c, b, 0.5, 0.9, 0.84, 12, wood.walnutDark)
+  legs(!b.visNorth)
 
   drawPrism(c, b, {
     u0: 0.05, u1: 0.95, v0: 0.06, v1: 0.94, z0: 0.62, z1: 0.88,
@@ -310,18 +328,12 @@ export function drawTable(c: Ctx, b: Box3D, site: Site) {
     top: wood.walnutLight, side: wood.walnutDark, sideDark: wood.walnutDeep,
     hatchFront: true,
   })
-  const apron = quadBounds(frontQuad(b, 0.08, 0.92, 0.65, 0.85, 0.94))
-  if (dining && apron.w > 90) {
+  const span = b.cols * tile * 0.84
+  withFaceTransform(c, frontQuad(b, 0.08, 0.92, 0.64, 0.86, 0.94), span, b.rise * 0.22, target => {
+    if (!dining) return bailPull(target, span / 2, b.rise * 0.08, 20)
     const bays = b.cols >= 10 ? 3 : 2
-    for (let i = 0; i < bays; i++) {
-      const uMid = 0.08 + ((i + 0.5) * 0.84) / bays
-      const p = pt3(b, uMid, 0.94, 0.75)
-      brassScroll(c, p[0], p[1], apron.w / bays, fabric.rust)
-    }
-  } else if (apron.w > 46) {
-    const p = pt3(b, 0.5, 0.94, 0.75)
-    bailPull(c, p[0], p[1], Math.min(20, apron.w * 0.16))
-  }
+    for (let index = 0; index < bays; index++) brassScroll(target, (index + 0.5) * span / bays, b.rise * 0.11, span / bays, fabric.rust)
+  })
 
   drawPrism(c, b, {
     u0: -0.02, u1: 1.02, v0: -0.02, v1: 1.02, z0: 0.86, z1: 1.0,
@@ -337,114 +349,100 @@ export function drawTable(c: Ctx, b: Box3D, site: Site) {
   const ru0 = dining ? 0.39 : 0.36
   const ru1 = 1 - ru0
   shape(c, topQuad(b, ru0, ru1, -0.01, 1.02, 1.005), dining ? fabric.rust : fabric.peacock, ink, 1.8 * s)
-  const d0 = pt3(b, ru0, 1.02, 1.0)
-  const d1 = pt3(b, ru1, 1.02, 1.0)
-  const d2 = pt3(b, ru1, 1.02, 0.56)
-  const dTip = pt3(b, 0.5, 1.02, 0.44)
-  const d3 = pt3(b, ru0, 1.02, 0.56)
-  shape(c, [d0, d1, d2, dTip, d3], dining ? fabric.rustDark : fabric.peacockDark, ink, 1.9 * s)
-  oval(c, dTip[0], dTip[1] + 2 * s, 2.8 * s, 3.6 * s, brass.main, ink, 1.1 * s)
+  if (isFrontFacing(frontQuad(b, ru0, ru1, 0.44, 1, 1.02))) {
+    const d0 = pt3(b, ru0, 1.02, 1.0)
+    const d1 = pt3(b, ru1, 1.02, 1.0)
+    const d2 = pt3(b, ru1, 1.02, 0.56)
+    const dTip = pt3(b, 0.5, 1.02, 0.44)
+    const d3 = pt3(b, ru0, 1.02, 0.56)
+    shape(c, [d0, d1, d2, dTip, d3], dining ? fabric.rustDark : fabric.peacockDark, ink, 1.9 * s)
+    oval(c, dTip[0], dTip[1] + 2 * s, 2.8 * s, 3.6 * s, brass.main, ink, 1.1 * s)
+  }
 
-  const pScale = Math.min(0.95, s * Math.min(1.05, b.cols / 5.5))
+  const propScale = (across: number, along: number) => 0.95 * scaleAtUV(b, across, along, 1)
   if (dining) {
     const leftP = pt3(b, 0.22, 0.54, 1.0)
     const rightP = pt3(b, 0.78, 0.54, 1.0)
     const midP = pt3(b, 0.5, 0.44, 1.0)
-    elevationPlate(c, leftP[0], leftP[1], pScale, 'toast')
-    elevationPlate(c, rightP[0], rightP[1], pScale, 'cheese')
+    elevationPlate(c, leftP[0], leftP[1], propScale(0.22, 0.54), 'toast')
+    elevationPlate(c, rightP[0], rightP[1], propScale(0.78, 0.54), 'cheese')
+    const pScale = propScale(0.5, 0.44)
     candlestick(c, midP[0], midP[1] - 8 * pScale, pScale * 0.92)
   } else {
-    const bookP = pt3(b, 0.24, 0.56, 1.0)
-    local(c, bookP[0], bookP[1], pScale * 0.85, -0.06)
-    inkBox(c, -20, -8, 40, 16, 2.5, fabric.rust, ink, 1.8)
-    box(c, -18, 3, 36, 5, 1, fabric.cream, ink, 1.2)
-    c.restore()
+    drawPrism(c, b, {
+      u0: 0.19, u1: 0.29, v0: 0.49, v1: 0.63, z0: 1, z1: 1.08,
+      front: fabric.cream, top: fabric.rust, side: fabric.rustDark, weight: 1.5,
+    })
+    const pScale = propScale(0.52, 0.45)
     const jarP = pt3(b, 0.52, 0.45, 1.0)
     candyJar(c, jarP[0], jarP[1] - 9 * pScale, pScale * 0.9)
     const cupP = pt3(b, 0.78, 0.58, 1.0)
-    elevationTeacup(c, cupP[0], cupP[1] - 4 * pScale, pScale * 0.8)
+    const cupScale = propScale(0.78, 0.58)
+    elevationTeacup(c, cupP[0], cupP[1] - 4 * cupScale, cupScale * 0.8)
   }
 }
 
-function refrigerator(c: Ctx, b: Box3D, open: boolean, vending = false) {
-  const s = b.sFront
-  const longSideUnit = b.rows > b.cols && b.rows >= 8
-  const vEnd = longSideUnit ? 0.66 : 1.0
-  const frontFace = vending ? '#3b5c63' : '#b9ccc2'
-  const frontDark = vending ? '#29434a' : '#9ab3a8'
-  const topFace = vending ? '#658f94' : '#dce4d4'
+function refrigerator(context: Ctx, model: Box3D, site: Site, open: boolean) {
+  const vending = site.id === 'H5'
+  const westDoor = site.at[0] < model.bounds[0]
+  const split = model.rows > model.cols && model.rows >= 8
+  const end = split ? 0.66 : 1
+  const surface = vending ? '#3b5c63' : '#b9ccc2'
+  const shade = vending ? '#29434a' : '#9ab3a8'
+  const top = vending ? '#658f94' : '#dce4d4'
   const topDark = vending ? '#4d7378' : '#c6d4c4'
-  const sideFace = vending ? '#243a40' : '#7a988e'
+  const side = vending ? '#243a40' : '#7a988e'
   const sideDark = vending ? '#18282c' : '#58746c'
-
-  for (const u of [0.14, 0.86]) drawTurnedLeg3D(c, b, u, vEnd * 0.92, 0.08, 12, wood.walnutDark, '')
-  drawPrism(c, b, {
-    v0: 0, v1: vEnd, z0: 0.04, z1: 1.0,
-    front: frontFace,
-    frontDark,
-    top: topFace,
-    topDark,
-    side: sideFace,
-    sideDark,
-    highlight: 'rgba(255,252,240,0.45)',
-  })
-  if (b.cheek !== 0) {
-    const uSide = b.cheek > 0 ? 1 : 0
-    if (b.rows > b.cols) {
-      for (const [z0, z1] of [[0.6, 0.94], [0.09, 0.56]] as const) {
-        drawSidePanelInset(c, b, 0.08, vEnd - 0.06, z0, z1, vending ? '#34535a' : '#9bb6aa', ink, 1.8)
-        stroke(
-          c,
-          brass.main,
-          Math.max(2, 3 * s),
-          pt3(b, uSide, vEnd * 0.78, z0 + (z1 - z0) * 0.22),
-          pt3(b, uSide, vEnd * 0.78, z1 - (z1 - z0) * 0.22),
-        )
-      }
-    } else {
-      drawSidePanelInset(c, b, 0.14, vEnd * 0.86, 0.12, 0.88, '', 'rgba(28,44,44,0.45)', 1.4)
-      for (let i = 0; i < 4; i++) {
-        const z = 0.16 + i * 0.055
-        stroke(c, 'rgba(24,38,40,0.6)', 1.4 * s, pt3(b, uSide, 0.22, z), pt3(b, uSide, vEnd * 0.78, z))
-      }
-    }
-  }
-  const doors: Array<[number, number]> = [[0.62, 0.95], [0.09, 0.58]]
-  for (const [z0, z1] of doors) {
-    const dq = quadBounds(frontQuad(b, 0.07, 0.93, z0, z1, vEnd))
-    inkBox(c, dq.x, dq.y, dq.w, dq.h, Math.min(7, dq.w * 0.08), vending ? '#4d767c' : '#c8d9cf', ink, 2.2 * Math.min(1, s))
-    if (vending && z0 > 0.5) {
-      box(c, dq.x + 6, dq.y + 6, Math.max(4, dq.w - 12), Math.max(4, dq.h - 12), 3, '#c8e0df', ink, 1.5)
-    } else {
-      const handleW = Math.max(6, Math.min(10, dq.w * 0.08))
-      const handleH = Math.min(32 * s, dq.h * 0.45)
-      inkBox(c, dq.x + 8 * s, dq.y + (dq.h - handleH) * 0.5, handleW, handleH, 3, brass.main, ink, 1.6)
-    }
-  }
-  const np = pt3(b, 0.66, vEnd, 0.78)
-  local(c, np[0], np[1], Math.min(0.85, s), 0.1)
-  inkBox(c, -14, -14, 28, 30, 2, fabric.cream, ink, 1.5)
-  paw(c, 0, 2, 0.5, wood.walnut)
-  oval(c, 0, -11, 4, 4, fabric.rust, ink, 1.2)
-  c.restore()
-  if (open) {
-    const cq = quadBounds(frontQuad(b, 0.8, 0.93, 0.14, 0.54, vEnd))
-    box(c, cq.x, cq.y, Math.max(5, cq.w), cq.h, 2, wood.walnutDeep, ink, 1.8)
-  }
-  if (longSideUnit) {
-    drawPrism(c, b, {
-      u0: 0.05, u1: 0.95, v0: vEnd, v1: 1.0, z0: 0.04, z1: 0.5,
-      front: vending ? '#324f56' : '#a8beb3',
-      frontDark: sideFace,
-      top: topFace,
-      topDark,
-      side: sideDark,
+  const stand = () => {
+    drawPrism(context, model, {
+      u0: 0.05, u1: 0.95, v0: end, z0: 0.04, z1: 0.5,
+      front: vending ? '#324f56' : '#a8beb3', frontDark: side, top, topDark, side: sideDark,
       highlight: 'rgba(255,252,240,0.38)',
     })
-    const trayP = pt3(b, 0.5, (vEnd + 1) * 0.5, 0.52)
-    oval(c, trayP[0], trayP[1], 22 * s, 22 * s * ELLIPSE_RATIO, fabric.cream, ink, 1.6 * s)
-    itemIcon(c, 'cheese', trayP[0], trayP[1] - 4 * s, 0.72 * s)
+    const along = (end + 1) / 2
+    const scale = scaleAtUV(model, 0.5, along, 0.52)
+    const tray = pt3(model, 0.5, along, 0.52)
+    shape(context, roundSection(model, 0.5, along).arc(22, 0.52, true), fabric.cream, ink, 1.6 * scale)
+    itemIcon(context, 'cheese', tray[0], tray[1] - 4 * scale, 0.72 * scale)
   }
+  if (split && model.visNorth) stand()
+  for (const across of [0.14, 0.86]) {
+    for (const along of [0.08, 0.92]) drawTurnedLeg3D(context, model, across, end * along, 0.08, 12, wood.walnutDark, '')
+  }
+  drawPrism(context, model, {
+    v1: end, z0: 0.04, front: westDoor ? side : surface, frontDark: westDoor ? sideDark : shade,
+    top, topDark, side, sideDark, highlight: 'rgba(255,252,240,0.45)',
+  })
+  const face = westDoor ? sideQuad(model, -1, 0, end, 0.04, 1) : frontQuad(model, 0, 1, 0.04, 1, end)
+  const width = (westDoor ? (model.bounds[3] - model.bounds[1]) * end : model.cols) * tile
+  const height = model.rise * 0.96
+  withFaceTransform(context, face, width, height, target => {
+    box(target, 0, 0, width, height, 0, gradient(target, 0, height, surface, shade), ink, 2.4)
+    for (const [start, stop] of [[0.05, 0.4], [0.44, 0.95]]) {
+      const left = width * 0.05
+      const offset = start * height
+      const span = width * 0.9
+      const rise = (stop - start) * height
+      const ajar = open && start > 0.4
+      if (ajar) inkBox(target, left, offset, span, rise, 6, wood.walnutDeep, ink, 2)
+      inkBox(target, left + (ajar ? 14 : 0), offset, span - (ajar ? 14 : 0), rise, 6, vending ? '#4d767c' : '#c8d9cf', ink, 2.2)
+      if (vending && start < 0.4) {
+        box(target, left + 6, offset + 6, span - 12, rise - 12, 3, '#c8e0df', ink, 1.5)
+      } else {
+        inkBox(target, left + (ajar ? 25 : 11), offset + rise * 0.25, 9, rise * 0.5, 3, brass.main, ink, 1.6)
+      }
+    }
+    local(target, width * 0.66, height * 0.22, 0.85, 0.1)
+    inkBox(target, -14, -14, 28, 30, 2, fabric.cream, ink, 1.5)
+    paw(target, 0, 2, 0.5, wood.walnut)
+    oval(target, 0, -11, 4, 4, fabric.rust, ink, 1.2)
+    target.restore()
+  })
+  const vent = westDoor ? sideQuad(model, 1, 0.22, end * 0.84, 0.12, 0.38) : backQuad(model, 0.16, 0.84, 0.12, 0.38)
+  withFaceTransform(context, vent, 180, 34, target => {
+    for (let offset = 3; offset < 34; offset += 7) stroke(target, '#172b2caa', 2, [0, offset], [180, offset])
+  })
+  if (split && !model.visNorth) stand()
 }
 
 function miniDeskLamp(c: Ctx, x: number, y: number, scale: number) {
@@ -469,13 +467,16 @@ function cabinetTopProps(c: Ctx, b: Box3D, site: Site) {
   const mid = pt3(b, 0.5, 0.48, 1.0)
   const s = scaleAtV(b, 0.48) * Math.min(1, b.cols / 5.5)
   if (site.id === 'L3') {
-    local(c, mid[0], mid[1] - 4 * s, s)
-    stroke(c, ink, 1.8, [-12, -20], [-26, -34])
-    stroke(c, ink, 1.8, [12, -20], [24, -33])
-    inkBox(c, -48, -20, 96, 30, 5, wood.walnutDark, ink, 2.2)
-    inkBox(c, -41, -15, 52, 20, 3, '#5e7c80', ink, 1.6)
-    for (const dx of [22, 34]) oval(c, dx, 3, 3, 3, brass.light, ink, 1.2)
-    c.restore()
+    const half = 48 / (b.cols * tile)
+    drawPrism(c, b, {
+      u0: 0.5 - half, u1: 0.5 + half, v0: 0.41, v1: 0.56, z0: 1, z1: 1.3,
+      front: wood.walnutDark, side: wood.walnutDeep, top: wood.walnutLight,
+    })
+    withFaceTransform(c, frontQuad(b, 0.5 - half, 0.5 + half, 1, 1.3, 0.56), 96, 30, target => {
+      inkBox(target, 7, 5, 52, 20, 3, '#5e7c80', ink, 1.6)
+      for (const offset of [70, 82]) oval(target, offset, 17, 3, 3, brass.light, ink, 1.2)
+    })
+    for (const side of [-1, 1]) stroke(c, ink, 1.8, pt3(b, 0.5 + half * 0.24 * side, 0.47, 1.3), pt3(b, 0.5 + half * 0.55 * side, 0.47, 1.42))
   } else if (site.id === 'R2') {
     const p1 = pt3(b, 0.28, 0.5, 1.0)
     const p2 = pt3(b, 0.52, 0.52, 1.0)
@@ -510,7 +511,7 @@ function cabinetTopProps(c: Ctx, b: Box3D, site: Site) {
 
 export function drawCabinet(c: Ctx, b: Box3D, site: Site, open: boolean) {
   if (site.id === 'K2' || isTallCoolerSite(site)) {
-    return refrigerator(c, b, open, site.id === 'H5')
+    return refrigerator(c, b, site, open)
   }
   const gift = site.id === 'D3'
   const cool = site.pool === 'fresh' || site.pool === 'toybox'
@@ -520,8 +521,13 @@ export function drawCabinet(c: Ctx, b: Box3D, site: Site, open: boolean) {
   const trimFill = gift ? fabric.rustDeep : cool ? fabric.peacockDeep : wood.walnutDark
   const jewelFill = gift ? brass.light : cool ? fabric.rust : fabric.peacock
   const s = b.sFront
+  const west = site.at[0] < b.bounds[0]
+  const east = site.at[0] > b.bounds[2]
+  const sideOpening = west || east
 
-  for (const u of [0.1, 0.9]) drawTurnedLeg3D(c, b, u, 0.9, 0.14, 12, trimFill)
+  for (const along of [0.1, 0.9]) {
+    for (const across of [0.1, 0.9]) drawTurnedLeg3D(c, b, across, along, 0.14, 12, trimFill)
+  }
   drawPrism(c, b, {
     u0: 0.02, u1: 0.98, v0: 0.02, v1: 0.98, z0: 0.08, z1: 0.92,
     front: bodyFill, frontDark: trimFill,
@@ -529,7 +535,8 @@ export function drawCabinet(c: Ctx, b: Box3D, site: Site, open: boolean) {
     hatchFront: true,
   })
   if (b.cheek !== 0) {
-    drawSidePanelInset(c, b, 0.16, 0.84, 0.2, 0.82, '', brass.main, 1.3)
+    const drawerCheek = !gift && ((west && b.cheek < 0) || (east && b.cheek > 0))
+    if (!drawerCheek) drawSidePanelInset(c, b, 0.16, 0.84, 0.2, 0.82, '', brass.main, 1.3)
     if (gift) {
       const u = b.cheek > 0 ? 0.98 : 0.02
       shape(c, [pt3(b, u, 0.42, 0.92), pt3(b, u, 0.58, 0.92), pt3(b, u, 0.58, 0.08), pt3(b, u, 0.42, 0.08)], brass.main, ink, 1.5 * s)
@@ -545,42 +552,47 @@ export function drawCabinet(c: Ctx, b: Box3D, site: Site, open: boolean) {
   if (gift) {
     shape(c, topQuad(b, 0.43, 0.57, 0, 1, 1.005), brass.main, ink, 1.6 * s)
     shape(c, topQuad(b, 0, 1, 0.42, 0.58, 1.005), brass.main, ink, 1.6 * s)
-    shape(c, frontQuad(b, 0.43, 0.57, 0.08, 0.92, 0.985), brass.main, ink, 1.8 * s)
-    const kp = pt3(b, 0.5, 0.99, 0.5)
-    keyholePlate(c, kp[0], kp[1], Math.min(1.1, s))
+    if (b.visSouth) {
+      shape(c, frontQuad(b, 0.43, 0.57, 0.08, 0.92, 0.985), brass.main, ink, 1.8 * s)
+      keyholePlate(c, ...pt3(b, 0.5, 0.99, 0.5), Math.min(1.1, s))
+    }
+    if (b.visNorth) shape(c, backQuad(b, 0.43, 0.57, 0.08, 0.92, 0.02), brass.main, ink, 1.8 * s)
   } else {
-    const frontRect = quadBounds(frontQuad(b, 0.05, 0.95, 0.14, 0.86, 0.98))
-    const cols = b.cols >= 8 ? 3 : b.cols >= 5 ? 2 : 1
-    const rows = frontRect.h >= 54 && cols <= 2 ? 2 : 1
-    const du = 0.86 / cols
-    const dz = 0.7 / rows
+    const spanCells = sideOpening ? b.rows : b.cols
+    const spanWorld = sideOpening ? b.bounds[3] - b.bounds[1] : b.bounds[2] - b.bounds[0]
+    const columns = spanCells >= 8 ? 3 : spanCells >= 5 ? 2 : 1
+    const rows = b.rise * 0.72 >= 54 && columns <= 2 ? 2 : 1
+    const north = !sideOpening && site.at[1] < b.bounds[1]
     for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const u0 = 0.07 + col * du + 0.015
-        const u1 = 0.07 + (col + 1) * du - 0.015
-        const z1 = 0.85 - row * dz - 0.02
-        const z0 = 0.85 - (row + 1) * dz + 0.02
-        const pulled = open && row === 0 && col === 0
-        const cell = quadBounds(frontQuad(b, u0, u1, z0, z1, 0.985))
-        if (pulled) {
-          inkBox(c, cell.x, cell.y, cell.w, cell.h, 3, wood.walnutDeep, ink, 1.8)
-          const pull = Math.min(10 * s, cell.h * 0.35)
-          inkBox(c, cell.x + 2, cell.y + pull, cell.w - 4, cell.h * 0.85, 3, panelFill, ink, 2)
-          box(c, cell.x + 5, cell.y + 3, cell.w - 10, Math.max(4, pull), 1.5, fabric.creamShade, ink, 1.1)
-        } else {
-          inkBox(c, cell.x, cell.y, cell.w, cell.h, 3, panelFill, ink, 2)
-          if (cell.w > 18 && cell.h > 14) box(c, cell.x + 4, cell.y + 4, cell.w - 8, cell.h - 8, 2, '', brass.main, 1.1)
-        }
-        const cx = cell.x + cell.w * 0.5
-        const cy = cell.y + cell.h * 0.5 + (pulled ? 4 * s : 0)
-        if (cell.w >= 76 && cell.h >= 34) {
-          brassScroll(c, cx, cy - 4 * s, cell.w * 0.72, jewelFill)
-          bailPull(c, cx, cy + Math.min(10 * s, cell.h * 0.24), cell.w * 0.18)
-        } else if (cell.h >= 40) {
-          keyholePlate(c, cx, cy, Math.min(0.85, s))
-        } else {
-          bailPull(c, cx, cy, cell.w * 0.22)
-        }
+      for (let column = 0; column < columns; column++) {
+        const start = 0.085 + column * 0.86 / columns
+        const end = start + 0.86 / columns - 0.03
+        const top = 0.83 - row * 0.7 / rows
+        const bottom = top - 0.7 / rows + 0.04
+        const pulled = open && row === 0 && column === 0
+        const face = west
+          ? sideQuad(b, -1, start, end, bottom, top, 0.02)
+          : east
+            ? sideQuad(b, 1, start, end, bottom, top, 0.98)
+            : north
+              ? backQuad(b, start, end, bottom, top, 0.02)
+              : frontQuad(b, start, end, bottom, top, 0.98)
+        const width = (end - start) * spanWorld * tile
+        const height = (top - bottom) * b.rise
+        withFaceTransform(c, face, width, height, target => {
+          inkBox(target, 0, 0, width, height, 3, pulled ? wood.walnutDeep : panelFill, ink, 2)
+          const drop = pulled ? Math.min(10, height * 0.35) : 0
+          if (pulled) {
+            inkBox(target, 2, drop, width - 4, height * 0.85, 3, panelFill, ink, 2)
+            box(target, 5, 3, width - 10, drop, 1.5, fabric.creamShade, ink, 1.1)
+          } else box(target, 4, 4, width - 8, height - 8, 2, '', brass.main, 1.1)
+          const center = (height + drop) / 2
+          if (width >= 76 && height >= 34) {
+            brassScroll(target, width / 2, center - 4, width * 0.72, jewelFill)
+            bailPull(target, width / 2, center + Math.min(10, height * 0.24), width * 0.18)
+          } else if (height >= 40) keyholePlate(target, width / 2, center, 0.85)
+          else bailPull(target, width / 2, center, width * 0.22)
+        })
       }
     }
   }
@@ -616,189 +628,106 @@ export function drawCornerScatter(c: Ctx, w: number, h: number, open: boolean) {
   }
 }
 
-function drawSingleGrainSack(
-  c: Ctx,
-  b: Box3D,
-  u0: number,
-  u1: number,
-  v0: number,
-  v1: number,
-  open: boolean,
-  z0 = 0,
-  z1 = 1,
-) {
-  const vMid = (v0 + v1) * 0.5
-  const uMid = (u0 + u1) * 0.5
-  const s = scaleAtV(b, vMid)
-  const botMid = pt3(b, uMid, vMid, z0)
-  const topMid = pt3(b, uMid, vMid, z1)
-  const leftB = pt3(b, u0, vMid, z0)
-  const rightB = pt3(b, u1, vMid, z0)
-  const frontY = pt3(b, uMid, v1, z0)[1]
-  const backY = pt3(b, uMid, v0, z0)[1]
-  const rx = Math.max(18 * s, Math.min((rightB[0] - leftB[0]) * 0.45, 62 * s))
-  const ry = Math.max(8 * s, Math.min(rx * ELLIPSE_RATIO, (frontY - backY) * 0.42))
-  const bodyH = Math.max(24 * s, botMid[1] - topMid[1])
-  const rimRx = rx * 0.68
-  const rimRy = Math.max(5 * s, rimRx * ELLIPSE_RATIO * 0.85)
-  shape(
-    c,
-    [
-      [topMid[0] - rimRx, topMid[1] + 2 * s],
-      [topMid[0] + rimRx, topMid[1] + 2 * s],
-      [botMid[0] + rx * 1.08, botMid[1] - bodyH * 0.36, botMid[0] + rx * 0.96, botMid[1] + ry * 0.35],
-      [botMid[0], botMid[1] + ry, botMid[0] - rx * 0.96, botMid[1] + ry * 0.35],
-      [botMid[0] - rx * 1.08, botMid[1] - bodyH * 0.36, topMid[0] - rimRx, topMid[1] + 2 * s],
-    ],
-    gradient(c, topMid[1], botMid[1] + ry, '#d3b688', '#bfa073', '#96774c'),
-    ink,
-    2.4 * Math.min(1.1, s),
-  )
-  for (const frac of [-0.45, 0, 0.45]) {
-    stroke(
-      c,
-      'rgba(78,48,22,0.28)',
-      1.2 * s,
-      [topMid[0] + frac * rimRx, topMid[1] + 14 * s],
-      [botMid[0] + frac * rx * 0.85, botMid[1] + ry * 0.45],
-    )
+function drawGrainSack(context: Ctx, model: Box3D, across: number, along: number, radius: number, open: boolean, base = 0, rim = 1) {
+  const { arc, at, visible } = roundSection(model, across, along)
+  const scale = scaleAtUV(model, across, along, rim)
+  const top = pt3(model, across, along, rim)
+  const bottom = pt3(model, across, along, base)
+  const lip = radius * 0.68
+  const waist = base + (rim - base) * 0.4
+  const foot = base + (rim - base) * 0.12
+  const edge = (side: number, height: number) => {
+    const ring = arc(radius, height)
+    return ring[side > 0 ? ring.length - 1 : 0]
   }
-  oval(c, topMid[0], topMid[1] + 2 * s, rimRx, rimRy, wood.walnutDeep, ink, 2 * s)
+  shape(context, [
+    ...arc(lip, rim),
+    [...edge(1, waist), ...edge(1, foot)],
+    ...arc(radius * 0.9, base).reverse(),
+    [...edge(-1, foot), ...edge(-1, waist), ...arc(lip, rim)[0]],
+  ], gradient(context, top[1], bottom[1] + radius * scale, '#dfc294', '#bfa073', '#96774c'), ink, 2.4 * scale)
+  for (let index = 0; index < 14; index++) {
+    const angle = index * Math.PI / 7
+    if (!visible(angle, radius)) continue
+    stroke(context, 'rgba(78,48,22,0.32)', 1.2 * scale, at(lip, angle, rim),
+      [...at(radius, angle, waist), ...at(radius * 0.87, angle, foot)])
+  }
+  shape(context, arc(lip, rim, true), open ? wood.walnutDeep : '#efe0be', ink, 6 * scale)
+  stroke(context, '#d9bf94', 3.4 * scale, ...arc(lip, rim, true))
   if (!open) {
-    oval(c, topMid[0], topMid[1] + 1 * s, rimRx * 0.84, rimRy * 0.76, '#efe0be', ink, 1.2 * s)
-    itemIcon(c, 'oat', topMid[0] - rimRx * 0.28, topMid[1] - 2 * s, Math.min(0.8, 0.72 * s))
-    itemIcon(c, 'peanut', topMid[0] + rimRx * 0.28, topMid[1] - 1 * s, Math.min(0.8, 0.72 * s))
+    const grainScale = Math.min(0.74, radius / 80) * scale
+    const oat = at(lip * 0.34, Math.PI, rim)
+    const peanut = at(lip * 0.34, 0, rim)
+    itemIcon(context, 'oat', ...oat, grainScale)
+    itemIcon(context, 'peanut', ...peanut, grainScale)
   }
-  oval(c, topMid[0], topMid[1] + 5 * s, rimRx * 1.06, rimRy * 0.92, '', '#d9bf94', 4.8 * s)
-  oval(c, topMid[0], topMid[1] + 5 * s, rimRx * 1.06, rimRy * 0.92, '', ink, 1.8 * s)
-  stroke(
-    c,
-    wood.walnutDark,
-    2.4 * s,
-    [topMid[0] - rimRx * 0.98, topMid[1] + 13 * s],
-    [topMid[0], topMid[1] + 18 * s, topMid[0] + rimRx * 0.98, topMid[1] + 13 * s],
-  )
 }
 
-export function drawRiceBarrel(c: Ctx, b: Box3D, open: boolean) {
-  const s = b.sFront
-  drawPrism(c, b, {
-    u0: 0.02, u1: 0.98, v0: 0.04, v1: 0.96, z0: 0.0, z1: 0.13,
-    front: wood.walnut, frontDark: wood.walnutDark,
-    top: wood.walnutLight, topDark: wood.walnut,
-    side: wood.walnutDark, sideDark: wood.walnutDeep,
-    weight: 2,
-  })
-  drawTopGrain(c, b, 0.04, 0.96, 0.08, 0.92, 0.13, 3)
-
-  drawSingleGrainSack(c, b, 0.62, 0.95, 0.14, 0.86, false, 0.13, 0.78)
-
-  const vCenter = 0.56
-  const uCenter = 0.35
-  const sb = scaleAtV(b, vCenter)
-  const baseCenter = pt3(b, uCenter, vCenter, 0.13)
-  const topCenter = pt3(b, uCenter, vCenter, 1.0)
-  const spanPx = pt3(b, 0.62, vCenter, 0.13)[0] - pt3(b, 0.06, vCenter, 0.13)[0]
-  const rx = Math.max(36 * sb, Math.min(spanPx * 0.42, 74 * sb))
-  const ry = rx * ELLIPSE_RATIO
-  const topRx = rx * 0.96
-  const topRy = topRx * ELLIPSE_RATIO
-  const cx = baseCenter[0]
-  const botY = baseCenter[1]
-  const topY = topCenter[1]
-  const bodyH = Math.max(40 * sb, botY - topY)
-
-  oval(c, cx + 4 * sb, botY + 3 * sb, rx * 1.06, ry * 1.04, 'rgba(31,18,14,0.34)')
-
-  shape(
-    c,
-    [
-      [cx - topRx, topY],
-      [cx + topRx, topY],
-      [cx + rx * 1.06, topY + bodyH * 0.52, cx + rx * 0.94, botY],
-      [cx, botY + ry * 1.05, cx - rx * 0.94, botY],
-      [cx - rx * 1.06, topY + bodyH * 0.52, cx - topRx, topY],
-    ],
-    gradient(c, topY, botY + ry, wood.pumpkinLight, wood.pumpkin, wood.pumpkinDark),
-    ink,
-    2.5 * Math.min(1.1, sb),
-  )
-
-  for (const frac of [-0.72, -0.42, -0.14, 0.14, 0.42, 0.72]) {
-    const xTop = cx + frac * topRx * 0.94
-    const xMid = cx + frac * rx * 1.02
-    const xBot = cx + frac * rx * 0.9
-    const yEdge = Math.sqrt(Math.max(0, 1 - frac * frac))
-    stroke(
-      c,
-      'rgba(58,28,14,0.52)',
-      1.4 * sb,
-      [xTop, topY + topRy * yEdge * 0.85],
-      [xMid, topY + bodyH * 0.52, xBot, botY + ry * yEdge * 0.85],
-    )
+function barrel(context: Ctx, model: Box3D, open: boolean) {
+  const across = 0.34
+  const along = 0.54
+  const radius = 74
+  const scale = scaleAtUV(model, across, along, 0.5)
+  const { arc, at, visible } = roundSection(model, across, along)
+  const top = pt3(model, across, along, 1)
+  const foot = pt3(model, across, along, 0.13)
+  const timber = gradient(context, top[1], foot[1] + radius * scale, wood.pumpkinLight, wood.pumpkin, wood.pumpkinDark)
+  shape(context, arc(radius + 4, 0.13, true), 'rgba(31,18,14,0.38)')
+  shape(context, [...arc(radius, 1), ...arc(radius, 0.13).reverse()], timber, ink, 2.6 * scale)
+  for (let index = 0; index < 18; index++) {
+    const angle = index * Math.PI / 9
+    if (!visible(angle, radius)) continue
+    stroke(context, '#59290899', 1.5 * scale, at(radius, angle, 1), at(radius, angle, 0.13))
   }
-
-  for (const hFrac of [0.26, 0.74]) {
-    const hy = topY + bodyH * hFrac
-    const hRx = rx * (hFrac < 0.5 ? 1.02 : 1.01)
-    const hRy = hRx * ELLIPSE_RATIO * 0.68
-    const bandH = 7.5 * sb
-    shape(
-      c,
-      [
-        [cx - hRx, hy],
-        [cx, hy + hRy, cx + hRx, hy],
-        [cx + hRx * 0.99, hy + bandH],
-        [cx, hy + hRy + bandH, cx - hRx * 0.99, hy + bandH],
-      ],
-      gradient(c, hy, hy + hRy + bandH, brass.light, brass.main, brass.dark),
-      ink,
-      1.8 * sb,
-    )
-    for (const rFrac of [-0.55, 0, 0.55]) {
-      const rxPos = cx + rFrac * hRx * 0.85
-      const ryPos = hy + hRy * (1 - rFrac * rFrac * 0.75) + bandH * 0.5
-      oval(c, rxPos, ryPos, 2.1 * sb, 2.1 * sb, brass.light, ink, 0.9 * sb)
+  for (const height of [0.28, 0.77]) {
+    const band = [...arc(radius + 1, height + 0.085), ...arc(radius + 1, height).reverse()]
+    const bounds = quadBounds(band)
+    shape(context, band, gradient(context, bounds.y, bounds.y + bounds.h, brass.light, brass.main, brass.dark), ink, 1.6 * scale)
+    for (let index = 0; index < 12; index++) {
+      const angle = index * Math.PI / 6
+      if (visible(angle, radius)) oval(context, ...at(radius + 1, angle, height + 0.042), 2 * scale, 2 * scale, brass.light, ink, scale)
     }
   }
-
-  oval(c, cx, topY, topRx, topRy, wood.pumpkinLight, ink, 2.3 * sb)
-  oval(c, cx, topY + 1 * sb, topRx * 0.84, topRy * 0.8, wood.walnutDeep, ink, 1.6 * sb)
-  oval(c, cx, topY + 2 * sb, topRx * 0.8, topRy * 0.72, '#f4ebd4', '#c9b590', 1.3 * sb)
-  shape(
-    c,
-    [
-      [cx - topRx * 0.64, topY + 2 * sb],
-      [cx - topRx * 0.2, topY - topRy * 0.55, cx + topRx * 0.3, topY - topRy * 0.35],
-      [cx + topRx * 0.62, topY + 2 * sb],
-      [cx, topY + topRy * 0.55, cx - topRx * 0.64, topY + 2 * sb],
-    ],
-    '#fbf5e4',
-    '#bda884',
-    1.2 * sb,
-  )
-  if (!open) {
-    const lidX = cx - topRx * 0.16
-    const lidY = topY - 4 * sb
-    oval(c, lidX, lidY, topRx * 0.78, topRy * 0.74, wood.walnutLight, ink, 2 * sb)
-    stroke(c, wood.walnutDark, 1.4 * sb, [lidX - topRx * 0.55, lidY], [lidX + topRx * 0.55, lidY])
-    inkBox(c, lidX - 11 * sb, lidY - 6 * sb, 22 * sb, 7 * sb, 2.5, wood.walnutDark, ink, 1.4 * sb)
-  } else {
-    local(c, cx + topRx * 0.12, topY - 3 * sb, sb, -0.35)
-    inkBox(c, -4, -22, 8, 20, 2, wood.pumpkinLight, ink, 1.5)
-    oval(c, 0, -2, 11, 7, wood.walnutLight, ink, 1.6)
-    c.restore()
-    itemIcon(c, 'oat', cx - topRx * 0.28, topY - 2 * sb, 0.74 * sb)
+  const front = Math.PI / 2
+  if (visible(front, radius)) {
+    shape(context, [at(radius, front, 0.72), at(radius, front - 0.2, 0.56), at(radius, front, 0.4), at(radius, front + 0.2, 0.56)], fabric.cream, ink, 2 * scale)
+    oval(context, ...at(radius, front, 0.56), 4 * scale, 4 * scale, fabric.rust, ink, scale)
   }
-  const medY = topY + bodyH * 0.52 + ry * 0.48
-  shape(
-    c,
-    [[cx, medY - 12 * s], [cx + 12 * s, medY], [cx, medY + 12 * s], [cx - 12 * s, medY]],
-    fabric.cream,
-    ink,
-    1.6 * s,
-  )
-  oval(c, cx, medY, 4 * s, 4 * s, fabric.rust, ink, 1 * s)
+  shape(context, arc(radius, 1, true), wood.pumpkinLight, ink, 2.4 * scale)
+  shape(context, arc(66, 1, true), wood.walnutDeep, ink, 1.6 * scale)
+  shape(context, arc(61, 1, true), '#f4ebd4', '#c9b590', 1.3 * scale)
+  if (open) {
+    const scoop = at(19, -0.4, 1)
+    stroke(context, ink, 9 * scale, scoop, at(34, -0.4, 1.2))
+    stroke(context, wood.pumpkinLight, 6 * scale, scoop, at(34, -0.4, 1.2))
+    oval(context, ...scoop, 11 * scale, 7 * scale, wood.walnutLight, ink, 1.6 * scale)
+    itemIcon(context, 'oat', ...at(25, Math.PI, 1.02), 0.74 * scale)
+  } else {
+    const lid = roundSection(model, across - 0.036, along - 0.025)
+    shape(context, [...lid.arc(62, 1.05), ...lid.arc(62, 1).reverse()], wood.walnutDark, ink, 1.8 * scale)
+    shape(context, lid.arc(62, 1.05, true), wood.walnutLight, ink, 2 * scale)
+    for (const angle of [0.3, -0.3]) {
+      stroke(context, wood.walnutDark, 1.5 * scale, lid.at(61, angle, 1.05), lid.at(61, Math.PI - angle, 1.05))
+    }
+    const grip = [lid.at(12, Math.PI, 1.05), lid.at(10, Math.PI, 1.13), lid.at(10, 0, 1.13), lid.at(12, 0, 1.05)]
+    stroke(context, ink, 6 * scale, ...grip)
+    stroke(context, brass.main, 3 * scale, ...grip)
+  }
+}
+
+export function drawRiceBarrel(context: Ctx, model: Box3D, open: boolean) {
+  drawPrism(context, model, {
+    u0: 0.02, u1: 0.98, v0: 0.04, v1: 0.96, z0: 0, z1: 0.13,
+    front: wood.walnut, frontDark: wood.walnutDark,
+    top: wood.walnutLight, topDark: wood.walnut,
+    side: wood.walnutDark, sideDark: wood.walnutDeep, weight: 2,
+  })
+  drawTopGrain(context, model, 0.04, 0.96, 0.08, 0.92, 0.13, 3)
+  const sack = () => drawGrainSack(context, model, 0.76, 0.5, 60, false, 0.13, 0.78)
+  const sackBehind = depthAtUV(model, 0.76, 0.5) < depthAtUV(model, 0.34, 0.54)
+  if (sackBehind) sack()
+  barrel(context, model, open)
+  if (!sackBehind) sack()
 }
 
 function drawSingleBasketUnit(
@@ -811,7 +740,7 @@ function drawSingleBasketUnit(
   z1: number,
   open: boolean,
 ) {
-  const s = scaleAtV(b, (v0 + v1) * 0.5)
+  const s = scaleAtUV(b, (u0 + u1) * 0.5, (v0 + v1) * 0.5)
   const du = u1 - u0
   const dv = v1 - v0
   drawPrism(c, b, {
@@ -821,19 +750,27 @@ function drawSingleBasketUnit(
     top: wood.walnutDeep, side: '#8f5829', sideDark: '#693d1a',
     hatchFront: true,
   })
-  for (const zFrac of [0.24, 0.48, 0.72]) {
-    const z = z1 * zFrac
-    stroke(c, 'rgba(72,38,16,0.55)', 1.4 * s, pt3(b, u0 + du * 0.05, v1 - dv * 0.03, z), pt3(b, u1 - du * 0.05, v1 - dv * 0.03, z))
-    if (b.cheek !== 0) {
-      const u = b.cheek > 0 ? u1 - du * 0.04 : u0 + du * 0.04
-      stroke(c, 'rgba(54,28,12,0.55)', 1.3 * s, pt3(b, u, v0 + dv * 0.04, z), pt3(b, u, v1 - dv * 0.04, z))
-    }
+  const weave = (face: Vec[], width: number) => {
+    const height = z1 * b.rise * 0.9
+    withFaceTransform(c, face, width, height, target => {
+      for (const fraction of [0.24, 0.48, 0.72]) {
+        stroke(target, 'rgba(72,38,16,0.55)', 1.4, [0, height * fraction], [width, height * fraction])
+      }
+      const strips = Math.max(3, Math.round(width / 38))
+      for (let index = 1; index < strips; index++) {
+        const offset = index * width / strips
+        stroke(target, 'rgba(72,38,16,0.48)', 1.3, [offset, 0], [offset, height])
+      }
+    })
   }
-  const weaveCols = Math.max(3, Math.min(6, Math.round(b.cols * du) + 1))
-  for (let i = 1; i < weaveCols; i++) {
-    const u = u0 + du * (0.04 + (0.92 * i) / weaveCols)
-    stroke(c, 'rgba(72,38,16,0.48)', 1.3 * s, pt3(b, u, v1 - dv * 0.03, 0.04), pt3(b, u, v1 - dv * 0.03, z1 * 0.88))
-  }
+  const left = u0 + du * 0.04
+  const right = u1 - du * 0.04
+  const far = v0 + dv * 0.03
+  const near = v1 - dv * 0.03
+  weave(frontQuad(b, left, right, 0, z1 * 0.9, near), du * b.cols * tile)
+  weave(backQuad(b, left, right, 0, z1 * 0.9, far), du * b.cols * tile)
+  weave(sideQuad(b, 1, far, near, 0, z1 * 0.9, right), dv * b.rows * tile)
+  weave(sideQuad(b, -1, far, near, 0, z1 * 0.9, left), dv * b.rows * tile)
   drawPrism(c, b, {
     u0, u1, v0, v1, z0: z1 * 0.84, z1,
     front: '#dfb16c', frontDark: '#be8944',
@@ -854,32 +791,27 @@ function drawSingleBasketUnit(
     pt3(b, (u0 + u1) * 0.5, v1, z1 * 0.54),
     pt3(b, u0 + du * 0.32, v1, z1 * 0.66),
   ]
-  shape(c, fl, fabric.cream, ink, 1.7 * s)
+  if (isFrontFacing(fl)) shape(c, fl, fabric.cream, ink, 1.7 * s)
 }
 
-export function drawBasket(c: Ctx, b: Box3D, grain: boolean, open: boolean) {
+export function drawBasket(context: Ctx, model: Box3D, grain: boolean, open: boolean) {
   if (grain) {
-    if (b.cols >= 7) {
-      drawSingleGrainSack(c, b, 0.26, 0.74, 0.04, 0.64, false, 0, 1.0)
-      drawSingleGrainSack(c, b, 0.02, 0.52, 0.24, 0.96, open, 0, 0.92)
-      drawSingleGrainSack(c, b, 0.48, 0.98, 0.28, 0.98, false, 0, 0.84)
-    } else if (b.cols >= 5) {
-      drawSingleGrainSack(c, b, 0.02, 0.54, 0.08, 0.92, open, 0, 1.0)
-      drawSingleGrainSack(c, b, 0.46, 0.98, 0.14, 0.96, false, 0, 0.86)
-    } else {
-      drawSingleGrainSack(c, b, 0.06, 0.94, 0.08, 0.94, open, 0, 1.0)
-    }
+    const sacks: Array<[number, number, number, boolean]> = model.cols >= 7 && model.rows >= 4
+      ? [[0.5, 0.29, 1, false], [0.22, 0.65, 0.92, open], [0.78, 0.65, 0.84, false]]
+      : [[0.27, 0.46, 1, open], [0.73, 0.54, 0.86, false]]
+    sacks.sort((first, second) => depthAtUV(model, first[0], first[1]) - depthAtUV(model, second[0], second[1]))
+    for (const [across, along, height, opened] of sacks) drawGrainSack(context, model, across, along, 60, opened, 0, height)
     return
   }
-  if (b.cols >= 7) {
-    drawSingleBasketUnit(c, b, 0.0, 0.54, 0.04, 0.94, 1.0, open)
-    drawSingleBasketUnit(c, b, 0.52, 1.0, 0.12, 1.0, 0.82, false)
-  } else if (b.rows >= 6 && b.rows > b.cols) {
-    drawSingleBasketUnit(c, b, 0.04, 0.96, 0.0, 0.52, 1.0, open)
-    drawSingleBasketUnit(c, b, 0.0, 1.0, 0.5, 1.0, 0.82, false)
-  } else {
-    drawSingleBasketUnit(c, b, 0.02, 0.98, 0.02, 0.98, 1.0, open)
-  }
+  const baskets: Array<[number, number, number, number, number, boolean]> = model.cols >= 7
+    ? [[0, 0.53, 0.04, 0.94, 1, open], [0.53, 1, 0.12, 1, 0.82, false]]
+    : model.rows >= 6 && model.rows > model.cols
+      ? [[0.04, 0.96, 0, 0.52, 1, open], [0, 1, 0.52, 1, 0.82, false]]
+      : [[0.02, 0.98, 0.02, 0.98, 1, open]]
+  const depth = ([west, east, north, south]: (typeof baskets)[number]) =>
+    depthAtUV(model, (west + east) / 2, (north + south) / 2)
+  baskets.sort((first, second) => depth(first) - depth(second))
+  for (const basket of baskets) drawSingleBasketUnit(context, model, ...basket)
 }
 
 export function drawKeepsakeBox(c: Ctx, b: Box3D, treat: boolean, open: boolean) {
@@ -908,6 +840,21 @@ export function drawKeepsakeBox(c: Ctx, b: Box3D, treat: boolean, open: boolean)
   const boxV1 = 0.88
   const baseZ = 0.44
   const bodyTopZ = 0.86
+  const accessory = () => {
+    if (b.cols >= 5) {
+      const auxP = pt3(b, 0.83, 0.54, baseZ)
+      if (treat) {
+        candyJar(c, auxP[0], auxP[1] - 11 * s, Math.min(0.86, 0.78 * s))
+      } else {
+        local(c, auxP[0], auxP[1] - 4 * s, Math.min(0.85, 0.78 * s), 0.08)
+        inkBox(c, -16, -7, 32, 14, 2, fabric.cream, ink, 1.6)
+        stroke(c, brass.dark, 1.3, [-14, -5], [0, 3], [14, -5])
+        oval(c, 0, 2, 4.2, 4.2, fabric.rust, ink, 1.1)
+        c.restore()
+      }
+    }
+  }
+  if (b.visWest) accessory()
 
   drawPrism(c, b, {
     u0: boxU0 + 0.015, u1: boxU1 - 0.015, v0: boxV0 + 0.02, v1: boxV1 - 0.02, z0: baseZ, z1: bodyTopZ,
@@ -916,8 +863,8 @@ export function drawKeepsakeBox(c: Ctx, b: Box3D, treat: boolean, open: boolean)
     side: darkFill, sideDark: deepFill,
     hatchFront: true,
   })
-  const frontR = quadBounds(frontQuad(b, boxU0 + 0.05, boxU1 - 0.05, baseZ + 0.06, bodyTopZ - 0.05, boxV1 - 0.015))
-  if (frontR.w > 18 && frontR.h > 9) box(c, frontR.x, frontR.y, frontR.w, frontR.h, 3, '', brass.main, 1.3)
+  const trim = frontQuad(b, boxU0 + 0.05, boxU1 - 0.05, baseZ + 0.06, bodyTopZ - 0.05, boxV1 - 0.015)
+  if (isFrontFacing(trim)) stroke(c, brass.main, 1.3 * s, ...trim, trim[0])
 
   if (open) {
     shape(c, topQuad(b, boxU0 + 0.05, boxU1 - 0.05, boxV0 + 0.06, boxV1 - 0.06, bodyTopZ + 0.01), velvet, ink, 1.6 * s)
@@ -934,7 +881,7 @@ export function drawKeepsakeBox(c: Ctx, b: Box3D, treat: boolean, open: boolean)
       pt3(b, boxU1 - 0.05, boxV0 + 0.12, 1.26),
       pt3(b, boxU0 + 0.05, boxV0 + 0.12, 1.26),
     ]
-    shape(c, innerLid, velvet, brass.main, 1.3 * s)
+    if (!b.visNorth) shape(c, innerLid, velvet, brass.main, 1.3 * s)
   } else {
     drawPrism(c, b, {
       u0: boxU0, u1: boxU1, v0: boxV0, v1: boxV1, z0: bodyTopZ - 0.02, z1: 1.0,
@@ -945,28 +892,18 @@ export function drawKeepsakeBox(c: Ctx, b: Box3D, treat: boolean, open: boolean)
     })
     shape(c, topQuad(b, boxU0 + 0.06, boxU1 - 0.06, boxV0 + 0.08, boxV1 - 0.08, 1.005), '', brass.light, 1.2 * s)
     const tp = pt3(b, (boxU0 + boxU1) * 0.5, (boxV0 + boxV1) * 0.5, 1.01)
-    const medRx = Math.min(18 * s, frontR.w * 0.22)
-    oval(c, tp[0], tp[1], medRx, medRx * ELLIPSE_RATIO, fabric.cream, brass.main, 1.5 * s)
+    const center = roundSection(b, (boxU0 + boxU1) / 2, (boxV0 + boxV1) / 2)
+    shape(c, center.arc(18, 1.01, true), fabric.cream, brass.main, 1.5 * s)
     itemIcon(c, treat ? 'berry' : 'stamp', tp[0], tp[1] - 2 * s, Math.min(0.72, 0.65 * s))
-    if (frontR.w > 54) {
+    if (b.cols >= 5) {
       const sp = pt3(b, boxU1 - 0.1, boxV0 + 0.22, 1.02)
       spark(c, sp[0], sp[1], 4.5 * s, brass.light)
     }
   }
-  const cp = pt3(b, (boxU0 + boxU1) * 0.5, boxV1, bodyTopZ - 0.02)
-  inkBox(c, cp[0] - 7 * s, cp[1] - 5 * s, 14 * s, 11 * s, 2.5, brass.main, ink, 1.5 * s)
-  keyholePlate(c, cp[0], cp[1] + 1 * s, 0.5 * s)
-
-  if (b.cols >= 5) {
-    const auxP = pt3(b, 0.83, 0.54, baseZ)
-    if (treat) {
-      candyJar(c, auxP[0], auxP[1] - 11 * s, Math.min(0.86, 0.78 * s))
-    } else {
-      local(c, auxP[0], auxP[1] - 4 * s, Math.min(0.85, 0.78 * s), 0.08)
-      inkBox(c, -16, -7, 32, 14, 2, fabric.cream, ink, 1.6)
-      stroke(c, brass.dark, 1.3, [-14, -5], [0, 3], [14, -5])
-      oval(c, 0, 2, 4.2, 4.2, fabric.rust, ink, 1.1)
-      c.restore()
-    }
+  if (isFrontFacing(trim)) {
+    const lock = pt3(b, (boxU0 + boxU1) * 0.5, boxV1, bodyTopZ - 0.02)
+    inkBox(c, lock[0] - 7 * s, lock[1] - 5 * s, 14 * s, 11 * s, 2.5, brass.main, ink, 1.5 * s)
+    keyholePlate(c, lock[0], lock[1] + s, 0.5 * s)
   }
+  if (!b.visWest) accessory()
 }

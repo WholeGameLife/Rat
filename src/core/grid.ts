@@ -189,12 +189,16 @@ export function traceRoute(map: Level, route: Level['routes'][number]) {
   return { name: route.name, cells, stops: stops.slice(1, -1), shortcut }
 }
 
-// The player is always on an edge or a cell centre. Consider both ends of an unfinished step.
 export function steps(from: Point, to: Point, explored?: number[], terrain = solid) {
   const a: Vec = [Math.floor(from[0]), Math.floor(from[1])]
   const b: Vec = [Math.ceil(from[0]), Math.ceil(from[1])]
   if (same(a, b)) return find(a, to, explored, terrain)
-  return Math.min(distance(a, from) + find(a, to, explored, terrain), distance(b, from) + find(b, to, explored, terrain))
+  const via = (cell: Vec) => visible(from, cell, terrain)
+    ? distance(cell, from) + find(cell, to, explored, terrain)
+    : Infinity
+  const best = Math.min(via(a), via(b))
+  if (a[0] === b[0] || a[1] === b[1]) return best
+  return Math.min(best, via([a[0], b[1]]), via([b[0], a[1]]))
 }
 
 // Traverse grid boundaries in ray order. At a corner both touching cells obstruct sight.
@@ -236,6 +240,24 @@ export function axis(x: number, y: number, last: Point): Vec {
   if (Math.max(ax, ay) < rules.sneakThreshold[0]) return [0, 0]
   if (ax > ay || (ax === ay && !last[1])) return [Math.sign(x), 0]
   return [0, Math.sign(y)]
+}
+
+export function steer(pos: Vec, direction: Vec, amount: number, terrain: Terrain) {
+  const radius = 0.2
+  for (const axis of [0, 1]) {
+    const delta = direction[axis] * amount
+    if (Math.abs(delta) < 1e-9) continue
+    const sign = Math.sign(delta)
+    const other = pos[1 - axis]
+    const next = pos[axis] + delta
+    const edge = Math.round(next + sign * radius)
+    const occupied = (cross: number) => axis === 0 ? blocked(edge, cross, terrain) : blocked(cross, edge, terrain)
+    if (occupied(Math.round(other - radius + 1e-9)) || occupied(Math.round(other + radius - 1e-9))) {
+      pos[axis] = edge - sign * (0.5 + radius)
+    } else {
+      pos[axis] = Math.abs(next - Math.round(next)) < 1e-9 ? Math.round(next) : next
+    }
+  }
 }
 
 export function move(pos: Vec, dir: Vec, amount: number, terrain = solid) {

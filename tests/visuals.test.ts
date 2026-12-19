@@ -15,7 +15,8 @@ import {
 } from '../src/view/furnishings'
 import { drawMouse, mousePose } from '../src/view/mouse'
 import { itemIcon, type Ctx } from '../src/view/paint'
-import { projectBox, RoomView } from '../src/view/perspective'
+import { defaultPitch, maxPitch, minPitch, projectBox, RoomView } from '../src/view/perspective'
+import { receptionPrint, receptionSide } from '../src/view/prints'
 import { drawProp, luggage, serviceDesk } from '../src/view/scenery'
 
 function mockCtx() {
@@ -44,7 +45,9 @@ function mockCtx() {
     lineTo: noop,
     arc: noop,
     arcTo: noop,
-    ellipse: noop,
+    ellipse: (centerX: number, centerY: number, radiusX: number, radiusY: number) => {
+      assert.ok(Number.isFinite(centerX + centerY + radiusX + radiusY) && radiusX >= 0 && radiusY >= 0)
+    },
     quadraticCurveTo: noop,
     bezierCurveTo: noop,
     rect: noop,
@@ -84,7 +87,7 @@ test('鼠鼠四向绘制在各步态下平衡栈帧且无异常', () => {
   }
 })
 
-test('全部 18 种收集品与三张地图所有 2.5D 摆放物均可正常绘制且栈帧平衡', () => {
+test('全部 18 种收集品与三张地图所有 3D 摆放物均可正常绘制且栈帧平衡', () => {
   for (const kind of itemIds) {
     const { ctx, calls } = mockCtx()
     itemIcon(ctx, kind, 0, 0, 1.2)
@@ -100,13 +103,16 @@ test('全部 18 种收集品与三张地图所有 2.5D 摆放物均可正常绘�
     profile.mapId = mapId
     const run = depart(profile, 37)
     const map = levels[mapId]
-    // Test all cover props across left, center, and right camera focus offsets (cheek = 1, 0, -1).
+    const views = (col: number, row: number) => [
+      ...[-6, 0, 6].map(offset => new RoomView(run, 960, 540, 0, [col + offset, row + 4])),
+      ...Array.from({ length: 8 }, (_, index) => new RoomView(run, 960, 540, 0, [col, row], index * Math.PI / 4,
+        [minPitch, defaultPitch, maxPitch][index % 3])),
+    ]
     for (const { style, rect } of map.cover) {
       const { rise, headroom } = coverMetrics(style)
       const cx = (rect[0] + rect[2]) / 2
       const cy = (rect[1] + rect[3]) / 2
-      for (const dx of [-6, 0, 6]) {
-        const view = new RoomView(run, 960, 540, 0, [cx + dx, cy + 4])
+      for (const view of views(cx, cy)) {
         const box = projectBox(view, rect, rise, headroom)
         const { ctx, calls } = mockCtx()
         drawProp(ctx, style, box)
@@ -132,17 +138,17 @@ test('全部 18 种收集品与三张地图所有 2.5D 摆放物均可正常绘�
         }
         continue
       }
-      if (site.id === 'LG2' || site.id === 'LG3' || site.id === 'LG4') continue
       const { rise, headroom } = siteMetrics(site, map)
       const cx = (site.solid[0] + site.solid[2]) / 2
       const cy = (site.solid[1] + site.solid[3]) / 2
       for (const open of [false, true]) {
-        for (const dx of [-6, 0, 6]) {
-          const view = new RoomView(run, 960, 540, 0, [cx + dx, cy + 4])
+        for (const view of views(cx, cy)) {
           const box = projectBox(view, site.solid, rise, headroom)
           const { ctx, calls } = mockCtx()
           const locker = isLockerSite(site)
-          if (isLuggageSite(site)) luggage(ctx, box, site.id === 'BG2', open)
+          if (site.id === 'LG3') receptionPrint(ctx, box, open)
+          else if (site.id === 'LG2' || site.id === 'LG4') receptionSide(ctx, box, site.id === 'LG4', open)
+          else if (isLuggageSite(site)) luggage(ctx, box, site.id === 'BG2', open)
           else if (locker || (map.id === 'metro' && (site.pool === 'cabinet' || site.id === 'W1'))) {
             serviceDesk(ctx, box, site, open, locker)
           } else if (isRiceBarrelSite(site)) {

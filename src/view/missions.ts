@@ -81,7 +81,7 @@ export function missionInRoom(c: Ctx, run: Run, view: RoomView, time: number) {
   for (const [i, point] of mission.points.entries()) {
     if (('found' in point && point.found) || !canSee(run, point.at)) continue
     const [x, y] = view.project(point.at[0], point.at[1])
-    const scale = view.scaleAt(point.at[1])
+    const scale = view.scaleAtPoint(point.at[0], point.at[1])
     const wave = Math.sin(time * 3)
     if ('kind' in point) {
       local(c, x, y, scale)

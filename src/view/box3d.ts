@@ -1,7 +1,7 @@
 import type { Site, Vec } from '../core/config'
 import type { Level } from '../core/level'
 import { gradient, hatch, ink, oval, shape, stroke, type Ctx } from './paint'
-import { frontQuad, lerpPt, pt3, rowStep, scaleAtV, sideQuad, tile, topQuad, type Box3D } from './perspective'
+import { backQuad, frontQuad, lerpPt, pt3, rowStep, scaleAtUV, scaleAtV, sideQuad, tile, topQuad, type Box3D } from './perspective'
 
 export const MOUSE_HEIGHT_PX = 60
 export const WALL_HEIGHT_PX = 188
@@ -51,8 +51,11 @@ export function isRiceBarrelSite(site: Site) {
 
 export function siteMetrics(site: Site, map: Level): HeightSpec {
   if (!site.solid) return { rise: 0, headroom: 0 }
+  if (site.id === 'LG3') return { rise: 102, headroom: 123 }
+  if (site.id === 'LG2' || site.id === 'LG4') return { rise: 92, headroom: 166 }
   if (site.id === 'K2') return { rise: 160, headroom: 16 }
   if (tallCoolerIds.has(site.id)) return { rise: 142, headroom: 18 }
+  if (site.id === 'L3') return { rise: 96, headroom: 42 }
   if (site.id === 'W1') return { rise: 136, headroom: 34 }
   if (tallCabinetIds.has(site.id)) return { rise: 128, headroom: 18 }
   if (riceBarrelIds.has(site.id)) return { rise: 96, headroom: 26 }
@@ -120,6 +123,46 @@ export function quadBounds(pts: Vec[]) {
   return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) }
 }
 
+export function quadSignedArea(pts: Vec[]) {
+  if (pts.length < 3) return 0
+  const [p0, p1, p2] = pts
+  return (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
+}
+
+export function isFrontFacing(pts: Vec[], minArea = 1.5) {
+  return quadSignedArea(pts) > minArea
+}
+
+export function withFaceTransform(
+  c: Ctx,
+  quad: Vec[],
+  w: number,
+  h: number,
+  paint: (target: Ctx) => void,
+  clip = true,
+) {
+  if (!isFrontFacing(quad)) return
+  const [tl, tr, br, bl] = quad
+  const dx = tr[0] - tl[0]
+  const dy = tr[1] - tl[1]
+  const heightX = (bl[0] - tl[0] + br[0] - tr[0]) * 0.5
+  const heightY = (bl[1] - tl[1] + br[1] - tr[1]) * 0.5
+  if (Math.hypot(dx, dy) < 1.5 || heightY < 1.5) return
+  c.save()
+  if (clip) {
+    c.beginPath()
+    c.moveTo(tl[0], tl[1])
+    c.lineTo(tr[0], tr[1])
+    c.lineTo(br[0], br[1])
+    c.lineTo(bl[0], bl[1])
+    c.closePath()
+    c.clip()
+  }
+  c.transform(dx / w, dy / w, heightX / h, heightY / h, tl[0], tl[1])
+  paint(c)
+  c.restore()
+}
+
 export function hatchQuad(
   c: Ctx,
   pts: Vec[],
@@ -140,23 +183,21 @@ export function hatchQuad(
 }
 
 export function drawBoxShadow(c: Ctx, b: Box3D, stretch = 1) {
-  const s = b.sFront
-  const dx = 9 * s * stretch
-  const dy = 7 * s * stretch
-  const cast: Vec[] = [
-    [b.bl[0] - 2 * b.sBack, b.bl[1] + 1 * b.sBack],
-    [b.br[0] + dx * 0.7, b.br[1] + dy * 0.5],
-    [b.fr[0] + dx, b.fr[1] + dy],
-    [b.fl[0] - 3 * s, b.fl[1] + dy],
-  ]
+  const s = (b.sFront + b.sBack) * 0.5
+  const dx = 8 * s * stretch
+  const dy = 6 * s * stretch
+  const base: Vec[] = [b.bl, b.br, b.fr, b.fl]
+  const cast: Vec[] = base.map(([px, py]) => [px + dx, py + dy])
   shape(c, cast, 'rgba(33,17,15,0.28)')
   hatchQuad(c, cast, Math.max(4.5, 6 * s), 'rgba(33,17,15,0.18)', 0.52)
-  const contact: Vec[] = [
-    [b.bl[0] - 1 * b.sBack, b.bl[1]],
-    [b.br[0] + 1 * b.sBack, b.br[1]],
-    [b.fr[0] + 2 * s, b.fr[1] + 3 * s],
-    [b.fl[0] - 2 * s, b.fl[1] + 3 * s],
-  ]
+  const cx = (b.bl[0] + b.br[0] + b.fr[0] + b.fl[0]) * 0.25
+  const cy = (b.bl[1] + b.br[1] + b.fr[1] + b.fl[1]) * 0.25
+  const contact: Vec[] = base.map(([px, py]) => {
+    const vx = px - cx
+    const vy = py - cy
+    const len = Math.max(1, Math.hypot(vx, vy))
+    return [px + (vx / len) * 2.5 * s, py + (vy / len) * 2.5 * s]
+  })
   shape(c, contact, 'rgba(26,12,10,0.4)')
 }
 
@@ -169,6 +210,8 @@ export type PrismOpts = {
   z1?: number
   front: string
   frontDark?: string
+  back?: string
+  backDark?: string
   top: string
   topDark?: string
   side: string
@@ -188,36 +231,53 @@ export function drawPrism(c: Ctx, b: Box3D, opts: PrismOpts) {
   const z0 = opts.z0 ?? 0
   const z1 = opts.z1 ?? 1
   const line = opts.line ?? ink
-  const weight = (opts.weight ?? 2.4) * Math.max(0.72, Math.min(1.15, b.sFront))
+  const sAvg = scaleAtUV(b, (u0 + u1) * 0.5, (v0 + v1) * 0.5)
+  const weight = (opts.weight ?? 2.4) * Math.max(0.72, Math.min(1.15, sAvg))
 
-  if (b.cheek !== 0) {
-    const sideU = b.cheek > 0 ? u1 : u0
-    const sq: Vec[] = b.cheek > 0
-      ? [pt3(b, sideU, v1, z1), pt3(b, sideU, v0, z1), pt3(b, sideU, v0, z0), pt3(b, sideU, v1, z0)]
-      : [pt3(b, sideU, v0, z1), pt3(b, sideU, v1, z1), pt3(b, sideU, v1, z0), pt3(b, sideU, v0, z0)]
-    const sb = quadBounds(sq)
-    const sideFill = opts.sideDark ? gradient(c, sb.y, sb.y + sb.h, opts.side, opts.sideDark) : opts.side
-    shape(c, sq, sideFill, line, weight * 0.92)
-    if (opts.hatchSide !== false) {
-      hatchQuad(c, sq, Math.max(4.5, 5.5 * b.sFront), 'rgba(22,12,10,0.22)', b.cheek > 0 ? -0.6 : 0.6)
+  const drawVerticalFace = (
+    quad: Vec[],
+    topColor: string,
+    botColor: string | undefined,
+    faceWeight: number,
+    doHatch: boolean,
+    hatchAngle: number,
+    lowerBand?: Vec[],
+  ) => {
+    if (!isFrontFacing(quad)) return
+    const fb = quadBounds(quad)
+    const fill = botColor ? gradient(c, fb.y, fb.y + fb.h, topColor, botColor) : topColor
+    shape(c, quad, fill, line, faceWeight)
+    if (doHatch) {
+      hatchQuad(c, lowerBand ?? quad, Math.max(4.5, 5.5 * sAvg), lowerBand ? 'rgba(26,14,12,0.18)' : 'rgba(22,12,10,0.2)', hatchAngle)
     }
   }
 
-  const fq = frontQuad(b, u0, u1, z0, z1, v1)
-  const fb = quadBounds(fq)
-  const frontFill = opts.frontDark ? gradient(c, fb.y, fb.y + fb.h, opts.front, opts.frontDark) : opts.front
-  shape(c, fq, frontFill, line, weight)
-  if (opts.hatchFront) {
-    const lower = frontQuad(b, u0 + 0.02, u1 - 0.02, z0, z0 + (z1 - z0) * 0.24, v1)
-    hatchQuad(c, lower, Math.max(4.5, 5.5 * b.sFront), 'rgba(26,14,12,0.18)', -0.52)
-  }
+  // East (u = u1) and West (u = u0) vertical faces — exact backface culling.
+  const eastQ = sideQuad(b, 1, v0, v1, z0, z1, u1)
+  const westQ = sideQuad(b, -1, v0, v1, z0, z1, u0)
+  drawVerticalFace(eastQ, opts.side, opts.sideDark, weight * 0.94, opts.hatchSide !== false, -0.6)
+  drawVerticalFace(westQ, opts.side, opts.sideDark, weight * 0.94, opts.hatchSide !== false, 0.6)
+
+  // North back (v = v0) and South front (v = v1) vertical faces — exact backface culling.
+  const northQ = backQuad(b, u0, u1, z0, z1, v0)
+  const backLit = opts.back ?? opts.side
+  const backDark = opts.backDark ?? opts.sideDark ?? opts.frontDark
+  drawVerticalFace(northQ, backLit, backDark, weight * 0.96, opts.hatchSide !== false, 0.52)
+
+  const southQ = frontQuad(b, u0, u1, z0, z1, v1)
+  const southLower = opts.hatchFront ? frontQuad(b, u0 + 0.02, u1 - 0.02, z0, z0 + (z1 - z0) * 0.24, v1) : undefined
+  drawVerticalFace(southQ, opts.front, opts.frontDark, weight, !!opts.hatchFront, -0.52, southLower)
 
   const tq = topQuad(b, u0, u1, v0, v1, z1)
   const tb = quadBounds(tq)
   const topFill = opts.topDark ? gradient(c, tb.y, tb.y + tb.h, opts.topDark, opts.top) : opts.top
   shape(c, tq, topFill, line, weight * 0.95)
   if (opts.highlight) {
-    stroke(c, opts.highlight, Math.max(1.1, 1.5 * b.sFront), lerpPt(tq[3], tq[0], 0.08), lerpPt(tq[2], tq[1], 0.08))
+    // Highlight whichever top rim faces the camera most cleanly.
+    const edge = b.visNorth
+      ? [lerpPt(tq[0], tq[3], 0.08), lerpPt(tq[1], tq[2], 0.08)]
+      : [lerpPt(tq[3], tq[0], 0.08), lerpPt(tq[2], tq[1], 0.08)]
+    stroke(c, opts.highlight, Math.max(1.1, 1.5 * sAvg), edge[0], edge[1])
   }
 }
 
@@ -253,7 +313,8 @@ export function drawSidePanelInset(
 ) {
   if (b.cheek === 0) return
   const sq = sideQuad(b, b.cheek, v0, v1, z0, z1)
-  shape(c, sq, fill, line, weight * Math.max(0.7, b.sFront))
+  if (!isFrontFacing(sq)) return
+  shape(c, sq, fill, line, weight * Math.max(0.7, (b.sFront + b.sBack) * 0.5))
 }
 
 export function drawTurnedLeg3D(
@@ -268,7 +329,7 @@ export function drawTurnedLeg3D(
 ) {
   const top = pt3(b, u, v, zTop)
   const bot = pt3(b, u, v, 0)
-  const s = scaleAtV(b, v)
+  const s = scaleAtUV(b, u, v)
   const half = Math.max(2.6, widthAtUnit * 0.5 * s)
   const h = Math.max(4, bot[1] - top[1])
   shape(

@@ -46,7 +46,7 @@ export function offscreenCanvas(width: number, height: number) {
 }
 
 export interface Controls {
-  down(id: number, x: number, y: number): void
+  down(id: number, x: number, y: number, mouseButton?: number): void
   move(id: number, x: number, y: number): void
   up(id: number, cancel: boolean, x: number, y: number): void
   key(code: string, pressed: boolean): void
@@ -107,14 +107,17 @@ export function createHost() {
     if (__WEB__) {
       canvas.addEventListener('pointerdown', e => {
         canvas.setPointerCapture(e.pointerId)
-        c.down(e.pointerId, e.clientX, e.clientY)
+        c.down(e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse' ? e.button : undefined)
       })
       canvas.addEventListener('pointermove', e => c.move(e.pointerId, e.clientX, e.clientY))
       canvas.addEventListener('pointerup', e => c.up(e.pointerId, false, e.clientX, e.clientY))
       canvas.addEventListener('pointercancel', e => c.up(e.pointerId, true, e.clientX, e.clientY))
       canvas.addEventListener('contextmenu', e => e.preventDefault())
       window.addEventListener('keydown', e => {
-        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
+        if (e.repeat || e.altKey || e.metaKey) return
+        const movement = e.code.startsWith('Arrow') || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)
+        if (e.ctrlKey && !movement && !e.code.startsWith('Control')) return
+        if (movement) e.preventDefault()
         c.key(e.code, true)
       })
       window.addEventListener('keyup', e => c.key(e.code, false))

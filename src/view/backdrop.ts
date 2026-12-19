@@ -1,9 +1,11 @@
 import type { Level } from '../core/level'
-import type { Run } from '../core/model'
+import type { Point, Vec } from '../core/config'
+import { roomAt } from '../core/grid'
 import { offscreenCanvas } from '../platform/host'
-import { drawClampedFogStrip, fogColor, fogState } from './fog'
+import { cellFogAlpha, fogColor, type FogState } from './fog'
+import { isFrontFacing, withFaceTransform } from './box3d'
 import { box, glow, gold, gradient, hatch, ink, inkBox, local, oval, shape, stroke, type Ctx } from './paint'
-import { worldScale, type RoomView } from './perspective'
+import { tile, worldScale, type RoomView } from './perspective'
 
 // Each bay is centred on a window. Its lower edge follows the floor. Moving
 // north reveals the top of the same wall, keeping the mouldings in proportion.
@@ -188,54 +190,59 @@ function bay(theme: Theme) {
   }
 }
 
-export function drawBackdrop(c: Ctx, run: Run, map: Level, view: RoomView, row = view.far, opacity = 1) {
+export function drawBackdrop(context: Ctx, map: Level, view: RoomView, fog: FogState) {
   if (cachedLevel !== map) {
     cachedLevel = map
     bays.clear()
   }
-  // Keep the two lobby windows centred either side of the reception desk.
-  const [anchor, floorY] = view.project(76, row)
-  if (floorY <= 0) return
-  const scale = view.scaleAt(row) * worldScale
-  const h = Math.max(wallHeight * scale, floorY + 1)
-  c.save()
-  c.globalAlpha = opacity
-  c.fillStyle = fogColor
-  c.fillRect(0, 0, view.width, floorY + 1)
-  for (const room of Object.values(map.rooms)) {
-    const [l, t, r] = room.rect
-    if (t - 0.5 !== row) continue
-    const left = l === map.bounds[0] + 1 ? 0 : Math.max(0, view.project(l - 1, row)[0])
-    const right = r === map.bounds[2] - 1 ? view.width : Math.min(view.width, view.project(r + 1, row)[0])
-    if (left >= right) continue
-    const theme = themeFor(map, room)
-    const canvas = bay(theme)
-    const bayWidth = theme.width * scale
-    c.save()
-    c.beginPath()
-    c.rect(left, 0, right - left + 1, floorY + 1)
-    c.clip()
-    c.translate(0, floorY + 1 - h)
-    c.scale(1, h / wallHeight)
-    const start = anchor + Math.floor((left - anchor) / bayWidth) * bayWidth
-    for (let x = start; x < right; x += bayWidth) {
-      if (canvas) c.drawImage(canvas, x, 0, bayWidth + 0.5, wallHeight)
-      else {
-        local(c, x, 0)
-        c.scale(scale, 1)
-        paintBay(c, theme)
-        c.restore()
+  const [, , east, south] = map.bounds
+  const elevation = wallHeight * worldScale
+  const drawEdge = (start: Point, across: number, down: number, count: number) => {
+    const inwardX = -down
+    const inwardY = across
+    const project = (offset: number, height: number) => view.project3D(
+      start[0] + offset * across + inwardX * 0.5,
+      start[1] + offset * down + inwardY * 0.5,
+      height,
+    )
+    for (let index = 0; index <= count; index++) {
+      const col = start[0] + index * across
+      const row = start[1] + index * down
+      if (!view.contains([col, row])) continue
+      const opacity = cellFogAlpha(fog, col, row) / 255
+      if (opacity === 1) continue
+      const left = Math.max(0.5, index - 0.5)
+      const right = Math.min(count - 0.5, index + 0.5)
+      if (left >= right) continue
+      const quad: Vec[] = [project(left, elevation), project(right, elevation), project(right, 0), project(left, 0)]
+      if (!isFrontFacing(quad) || quad.every(point => point[1] < 0)) continue
+      const room = roomAt([col + inwardX, row + inwardY], map)
+      const theme = room ? themeFor(map, room) : map.id === 'metro' ? themes.station : themes.home
+      const print = bay(theme)
+      const panelWidth = tile / worldScale
+      const anchor = map.id === 'hotel' ? 76 : 0
+      const offset = ((left - anchor) * panelWidth % theme.width + theme.width) % theme.width
+      shape(context, quad, theme.shade, theme.shade, 1)
+      withFaceTransform(context, quad, panelWidth, wallHeight, target => {
+        for (let position = -offset; position < panelWidth; position += theme.width) {
+          if (print) target.drawImage(print, position, 0, theme.width, wallHeight)
+          else {
+            local(target, position, 0)
+            paintBay(target, theme)
+            target.restore()
+          }
+        }
+      })
+      if (opacity > 0) {
+        context.save()
+        context.globalAlpha *= opacity
+        shape(context, quad, fogColor, fogColor, 0.6)
+        context.restore()
       }
     }
-    c.restore()
   }
-  c.fillStyle = gradient(c, floorY, floorY + 34, '#1e161587', '#1e161500')
-  c.fillRect(0, floorY, view.width, 34)
-  const fog = fogState(run)
-  const wallRow = Math.max(0, Math.min(fog.height - 1, Math.round(row - 0.5)))
-  const leftX = view.groundX(0, row)
-  const spanX = view.groundX(view.width, row) - leftX
-  c.imageSmoothingEnabled = true
-  drawClampedFogStrip(c, fog.mask, leftX + 0.5, wallRow + 0.25, spanX, 0.5, 0, 0, view.width, floorY + 1)
-  c.restore()
+  drawEdge([0, 0], 1, 0, east)
+  drawEdge([east, 0], 0, 1, south)
+  drawEdge([east, south], -1, 0, east)
+  drawEdge([0, south], 0, -1, south)
 }

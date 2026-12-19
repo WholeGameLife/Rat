@@ -10,16 +10,17 @@ import { box, dark, ink, paper, printGrain, text } from './view/paint'
 import { loadPrints } from './view/prints'
 import { bag, dragItem, endDrag } from './view/search'
 import { UI } from './view/widgets'
-import { drawWorld } from './view/world'
-import { RoomCamera, RoomView } from './view/perspective'
+import { drawWorld, pickSite, type SiteHit } from './view/world'
+import { RoomView } from './view/perspective'
 
 const host = createHost()
 let screen = host.resize()
 const c = host.canvas.getContext('2d')!
 const ui = new UI(c)
-const camera = new RoomCamera()
+let siteHits: SiteHit[] = []
 loadPrints()
 const app = new Session(new Store(host.storage))
+const camera = app.camera
 if (__WEB__ && __DEBUG__ && !app.error) {
   const scene = new URLSearchParams(location.search).get('scene')
   const start = scenarios.find(id => id === scene)
@@ -71,13 +72,8 @@ function draw() {
     let view: RoomView | undefined
     if (app.panel !== 'bag' || app.mapOpen) {
       const focus = camera.focus(app.run, width, height, edge, app.time)
-      view = new RoomView(app.run, width, height, edge, focus)
-      const hits = drawWorld(c, app.run, view, app.time, app.ripples, app.focus)
-      // UI.hit checks the last painted zone first. Furniture sits underneath
-      // the labels, joystick and HUD, even when the camera moves.
-      for (const hit of hits) {
-        ui.zone(hit.x, hit.y, hit.w, hit.h, () => app.pointToSite(hit.id))
-      }
+      view = new RoomView(app.run, width, height, edge, focus, camera.yaw, camera.pitch)
+      siteHits = drawWorld(c, app.run, view, app.time, app.ripples, app.focus)
     }
     if (!app.mapOpen) {
       if (app.panel === 'bag') bag(ui, app, screen)
@@ -144,6 +140,14 @@ function render(now = Date.now()) {
     app.resetClock = false
     previous = now
     app.time += elapsed / 1000
+    if (app.active && app.panel === 'run' && !app.prompt && !app.mapOpen) {
+      const horizontal = Number(app.keys.has('KeyL')) - Number(app.keys.has('KeyJ'))
+      const vertical = Number(app.keys.has('KeyK')) - Number(app.keys.has('KeyI'))
+      const cameraStick = app.cameraStick
+      const seconds = Math.min(0.1, elapsed / 1000)
+      camera.orbit((horizontal + (cameraStick?.dx ?? 0)) * seconds * 2.4,
+        (vertical + (cameraStick?.dy ?? 0)) * seconds * 0.7)
+    }
     accumulator = app.active ? accumulator + elapsed : 0
     for (let i = 0; i < rules.maxCatchUpSteps && accumulator >= 1000 / hz; i++) {
       app.step()
@@ -155,11 +159,12 @@ function render(now = Date.now()) {
 }
 
 host.listen({
-  down(id, px, py) {
+  down(id, px, py, mouseButton) {
     if (app.drag) return
     const x = px / screen.scale
     const y = py / screen.scale
-    const press = ui.hit(x, y)
+    const orbitOnly = mouseButton === 2
+    const press = orbitOnly ? undefined : ui.hit(x, y)
     if (press) {
       press(id, x, y)
       if (!app.drag) app.lastItemTap = undefined
@@ -167,13 +172,25 @@ host.listen({
       return
     }
     if (!app.active || app.prompt || app.mapOpen || app.panel === 'bag') return
-    if (x < screen.width * 0.47 && y > screen.height * 0.46 && !app.stick) {
+    const site = orbitOnly ? undefined : pickSite(siteHits, x, y)
+    if (mouseButton === undefined && !site && x < screen.width * 0.47 && y > screen.height * 0.46 && !app.stick) {
       app.stick = { id, x, y, dx: 0, dy: 0 }
       return
     }
+    camera.beginDrag(id, x, y, site)
   },
   move(id, px, py) {
     if (app.drag?.id === id) return dragItem(app.drag, px / screen.scale, py / screen.scale)
+    const cameraStick = app.cameraStick
+    if (cameraStick?.id === id) {
+      const dx = px / screen.scale - cameraStick.x
+      const dy = py / screen.scale - cameraStick.y
+      const scale = Math.max(54, Math.hypot(dx, dy))
+      cameraStick.dx = dx / scale
+      cameraStick.dy = dy / scale
+      return
+    }
+    if (app.panel === 'run' && !app.mapOpen && !app.prompt) camera.dragTo(id, px / screen.scale, py / screen.scale)
     const stick = app.stick
     if (stick?.id !== id) return
     const dx = px / screen.scale - stick.x
@@ -183,12 +200,15 @@ host.listen({
     stick.dy = dy / scale
   },
   up(id, cancel, px, py) {
+    const site = camera.endDrag(id, px / screen.scale, py / screen.scale, cancel)
+    if (site) app.pointToSite(site)
     if (app.drag?.id === id) {
       endDrag(app, screen, px / screen.scale, py / screen.scale, cancel)
       draw()
       return
     }
     if (app.stick?.id === id) app.stick = undefined
+    if (app.cameraStick?.id === id) app.cameraStick = undefined
     if (app.mapTouch?.id === id) {
       if (cancel || app.time - app.mapTouch.start >= 0.3) app.mapOpen = false
       app.mapTouch = undefined
@@ -230,6 +250,7 @@ host.listen({
       return
     }
     if (!app.active) return
+    if (code === 'KeyC' && !app.mapOpen && app.panel === 'run') return camera.reset()
     if (code === 'KeyM' && !app.drag) app.mapOpen = true
     if (app.mapOpen) {
       if (app.panel === 'run') app.keys.add(code)

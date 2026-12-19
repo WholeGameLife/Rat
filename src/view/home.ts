@@ -402,6 +402,7 @@ export function homePanel(ui: UI, app: Session) {
   if (app.panel === 'guide') {
     ui.sheet(134, 53, 692, 430, '出洞指南', close)
     const list = [
+      '移动右侧「转镜」摇杆环绕镜头，上下调俯角；拖动画面也可转动，点指南针回正。',
       '轻推摇杆蹑行，按住冲刺加速。点搜点走近，再点搜索。',
       '绿色脚印标出巡逻轨迹，音纹指向最近的脚步声。',
       '点「背包」看状态和装备，搜到的物品可拖入中间的空格。',
@@ -412,10 +413,10 @@ export function homePanel(ui: UI, app: Session) {
       `在出口长按回家。完成本局任务并回窝可得 ${rules.mission.coins} 米币。`,
     ]
     list.forEach((s, i) => {
-      paw(c, 185, 121 + 39 * i, 0.8, '#a34a29')
-      text(c, s, 213, 121 + 39 * i, 19, ink, 'left', '', 0, 580)
+      paw(c, 185, 115 + 35 * i, 0.8, '#a34a29')
+      text(c, s, 213, 115 + 35 * i, 19, ink, 'left', '', 0, 580)
     })
-    if (__WEB__) text(c, 'WASD 移动   Shift 冲刺   E 互动   Q 钻入   R 咬   B 背包   M 地图', 480, 438, 16, '#964a29')
+    if (__WEB__) text(c, 'WASD 移动   IJKL 转镜头   C 回正   Shift 冲刺   E 互动   Q 钻入   R 咬   B 背包   M 地图', 480, 438, 16, '#964a29')
     else text(c, '搜索时，双击物品可装入背包或放回当前容器。', 480, 438, 17, '#91432b')
   }
   if (__DEBUG__ && app.panel === 'debug') {
@@ -423,10 +424,10 @@ export function homePanel(ui: UI, app: Session) {
     text(c, '使用临时仓库，每次重玩都会重置。', 480, 143, 19, ink)
     const labels = ['墙洞出发', '点心柜', '厨房窄缝', '宝贝匣', '沙发坐垫', '红装试玩']
     scenarios.forEach((start, i) => {
-      if (start === 'hotelGate' || start === 'metroGate' || start === 'hotelLobby') {
-        const names = { hotelGate: '酒店 · H1 传菜口', hotelLobby: '酒店 · 大堂前台', metroGate: '地铁 · M2 失物库' }
-        const x = 133 + (i - labels.length) * 234
-        ui.button(x, 301, 222, 58, names[start], () => app.launch(start), start === 'hotelLobby' ? 'red' : 'teal', 20)
+      if (start === 'kitchen' || start === 'hotelGate' || start === 'metroGate' || start === 'hotelLobby') {
+        const names = { kitchen: '家 · 厨房米桶', hotelGate: '酒店 · H1 传菜口', hotelLobby: '酒店 · 大堂前台', metroGate: '地铁 · M2 失物库' }
+        const left = 133 + (i - labels.length) * 176
+        ui.button(left, 301, 165, 58, names[start], () => app.launch(start), start === 'hotelLobby' ? 'red' : 'teal', 18)
         return
       }
       const x = 133 + 117 * i
