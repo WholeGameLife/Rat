@@ -9,7 +9,7 @@ import {
   siteMetrics,
   WALL_HEIGHT_PX,
 } from '../src/view/box3d'
-import { defaultPitch, maxPitch, minPitch, projectBox, pt3, RoomCamera, RoomView, roundSection, rowStep, tile } from '../src/view/perspective'
+import { cameraZoom, defaultPitch, maxPitch, minPitch, projectBox, pt3, RoomCamera, RoomView, roundSection, rowStep, tile } from '../src/view/perspective'
 import { pickSite } from '../src/view/world'
 
 const maps = ['home01', 'hotel', 'metro'] as const
@@ -64,7 +64,7 @@ test('平面针孔 3D 投影保持地面直线笔直且近大远小', () => {
     const cross = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
     assert.ok(Math.abs(cross) < 1e-6, `expected collinear projection, got cross=${cross}`)
   }
-  assert.ok(view.scaleAt(44) < 1 && view.scaleAt(53) === 1 && view.scaleAt(58) > 1)
+  assert.ok(view.scaleAt(44) < cameraZoom && view.scaleAt(53) === cameraZoom && view.scaleAt(58) > cameraZoom)
 })
 
 test('三图四角在整周旋转与俯仰极限下脚点留在安全区，地面坐标可逆', () => {

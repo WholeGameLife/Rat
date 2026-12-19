@@ -5,10 +5,15 @@ import type { Run } from '../core/model'
 export const worldScale = 1.2
 export const tile = (960 / rules.viewSteps[0]) * worldScale
 export const rowStep = 35
-export const perspectiveK = 0.024
-export const defaultPitch = Math.asin(rowStep / tile)
-export const minPitch = 0.44
-export const maxPitch = 0.96
+// Keep the camera close to the mouse so nearby furniture and walls establish
+// the player's scale instead of presenting the room like a tabletop map.
+export const perspectiveK = 0.06
+export const defaultPitch = 0.54
+export const minPitch = 0.4
+export const maxPitch = 0.78
+// A mouse-height camera should fill the screen with nearby geometry. This is
+// a projection zoom, so map coordinates and collision dimensions stay intact.
+export const cameraZoom = 1.42
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
 
 export function normalizeYaw(angle: number) {
@@ -189,7 +194,7 @@ const minDepthDenom = 0.25
 
 function clampFocus(run: Run, width: number, height: number): Vec {
   const [west, north, east, south] = levelOf(run).bounds
-  const insetX = Math.min(6, width / (2 * tile) - 1, (east - west) / 2)
+  const insetX = Math.min(6, width / (2 * tile * cameraZoom) - 1, (east - west) / 2)
   const insetY = Math.min(6.4, (south - north) / 2, height * 0.012)
   return [clamp(run.pos[0], west + insetX, east - insetX), clamp(run.pos[1], north + insetY, south - insetY)]
 }
@@ -201,11 +206,11 @@ function framePlayer(run: Run, width: number, height: number, edge: number, focu
   const deltaY = run.pos[1] - focus[1]
   const across = deltaX * cosine + deltaY * sine
   const along = -deltaX * sine + deltaY * cosine
-  const step = tile * Math.sin(pitch)
+  const step = tile * Math.sin(pitch) * cameraZoom
   const factor = perspectiveK * Math.cos(pitch) / Math.cos(defaultPitch)
   const limit = (offset: number) => offset / (step + factor * offset)
   const depth = clamp(along, limit(height * (0.28 - originRatio)), limit(height * (0.79 - originRatio)))
-  const span = (width * 0.32 - edge) * (1 - factor * depth) / tile
+  const span = (width * 0.32 - edge) * (1 - factor * depth) / (tile * cameraZoom)
   const lateral = clamp(across, -span, span)
   if (depth === along && lateral === across) return focus
   return [run.pos[0] - lateral * cosine + depth * sine, run.pos[1] - lateral * sine - depth * cosine]
@@ -376,7 +381,7 @@ export class RoomView {
 
 
   scaleAtCy(cy: number, elevation = 0) {
-    return 1 / Math.max(minDepthDenom, 1 - this.k * cy - elevation * this.heightFactor)
+    return cameraZoom / Math.max(minDepthDenom, 1 - this.k * cy - elevation * this.heightFactor)
   }
 
   scaleAtPoint(x: number, y: number) {
@@ -390,7 +395,7 @@ export class RoomView {
 
   groundCy(screenY: number) {
     const py = screenY - this.originY
-    return py / Math.max(1e-6, this.stepY + this.k * py)
+    return py / Math.max(1e-6, cameraZoom * this.stepY + this.k * py)
   }
 
   scaleAt(row: number) {
